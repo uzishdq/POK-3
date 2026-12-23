@@ -135,9 +135,12 @@ export const BENDAHARA_ROUTES = [
   ROUTES.AUTH.PETUGAS.SIMPANAN.SETTING_SIMPANAN,
   ROUTES.AUTH.PETUGAS.SIMPANAN.PENGAMBILAN_SIMPANAN_ANGGOTA,
   ROUTES.AUTH.PETUGAS.PINJAMAN.ASURANSI_PINJAMAN,
+  ROUTES.AUTH.PETUGAS.PINJAMAN.PENGAJUAN_PINJAMAN,
   ROUTES.AUTH.PETUGAS.PINJAMAN.PELUNASAN_PINJAMAN,
   ROUTES.AUTH.PETUGAS.PINJAMAN.PRODUKTIF,
   ROUTES.AUTH.PETUGAS.PINJAMAN.BARANG,
+  "/dashboard/petugas/surat-permohonan-pinjaman",
+  "/dashboard/petugas/angsuran-pinjaman-anggota",
   ROUTES.AUTH.PETUGAS.LAPORAN,
 ];
 
@@ -435,7 +438,10 @@ export const STATUS_PINJAMAN = [
   },
 ];
 
-export const YEARS = ["2022", "2023", "2024", "2025", "2026", "2027"];
+export const YEARS = Array.from(
+  { length: Math.max(2027, new Date().getFullYear() + 1) - 2022 + 1 },
+  (_, index) => String(2022 + index),
+);
 
 export const MONTHS = [
   {

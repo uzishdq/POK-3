@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { v4 as uuidv4 } from "uuid";
 import {
@@ -25,6 +25,7 @@ import {
   getLastIdAngsuran,
   getLastIdPinjaman,
   getLastPinjamanById,
+  getMaxJumlahPinjamanById,
 } from "../data/data-pinjaman";
 import { uploadImage } from "./action-upload-image";
 import { getLastIdAsuransi } from "../data/data-asuransi";
@@ -37,15 +38,144 @@ import {
   tagsPotonganRevalidate,
 } from "@/lib/constan";
 import { notifPinjaman } from "./action-notifikasi";
-import { StatusAngsuranType } from "@/lib/types/helper";
+import { StatusAngsuranType, JenisPinjamanType } from "@/lib/types/helper";
 
-export const validasiPinjaman = async (limit: number, values: unknown) => {
+const NET_RECEIVE_MIN_ERROR =
+  "Jumlah pinjaman bersih yang diterima harus lebih dari Rp 0.";
+
+async function resolveServerLoanLimit(
+  noAnggota: string,
+  jenisPinjaman: JenisPinjamanType,
+) {
+  const maxPinjamanRes = await getMaxJumlahPinjamanById(noAnggota);
+  if (!maxPinjamanRes.ok) {
+    return {
+      ok: false as const,
+      limit: 0,
+      message: maxPinjamanRes.message || LABEL.ERROR.SERVER,
+    };
+  }
+
+  const maxBaseLimit = maxPinjamanRes.maxPinjaman ?? 0;
+  const limit =
+    jenisPinjaman === "BARANG"
+      ? maxBaseLimit > 0
+        ? 750000
+        : 0
+      : maxBaseLimit;
+
+  return { ok: true as const, limit, message: "" };
+}
+
+async function validateMemberLoanInput(values: unknown) {
+  const session = await auth();
+
+  if (!session?.user.noAnggota || !session?.user.role) {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.NOT_LOGIN,
+      data: null,
+    };
+  }
+
+  const baseParsed = PengajuanPinjamanSchema(50000000).safeParse(values);
+  if (!baseParsed.success) {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.INVALID_FIELD,
+      data: null,
+    };
+  }
+
+  if (baseParsed.data.noAnggota !== session.user.noAnggota) {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.NOT_ID_USER,
+      data: null,
+    };
+  }
+
+  const limitRes = await resolveServerLoanLimit(
+    session.user.noAnggota,
+    baseParsed.data.jenisPinjaman,
+  );
+  if (!limitRes.ok) {
+    return {
+      ok: false as const,
+      message: limitRes.message,
+      data: null,
+    };
+  }
+
+  const parsed = PengajuanPinjamanSchema(limitRes.limit).safeParse(values);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      message: parsed.error.issues[0]?.message || LABEL.ERROR.INVALID_FIELD,
+      data: null,
+    };
+  }
+
+  return { ok: true as const, message: "", data: parsed.data };
+}
+
+async function validatePetugasLoanInput(values: unknown) {
+  const session = await auth();
+
+  if (!session?.user.id || !session?.user.role) {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.NOT_LOGIN,
+      data: null,
+    };
+  }
+
+  if (session.user.role === "USER") {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.UNAUTHORIZED,
+      data: null,
+    };
+  }
+
+  const baseParsed = TambahPinjamanSchema(50000000).safeParse(values);
+  if (!baseParsed.success) {
+    return {
+      ok: false as const,
+      message: LABEL.ERROR.INVALID_FIELD,
+      data: null,
+    };
+  }
+
+  const limitRes = await resolveServerLoanLimit(
+    baseParsed.data.noAnggota,
+    baseParsed.data.jenisPinjaman,
+  );
+  if (!limitRes.ok) {
+    return {
+      ok: false as const,
+      message: limitRes.message,
+      data: null,
+    };
+  }
+
+  const parsed = TambahPinjamanSchema(limitRes.limit).safeParse(values);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      message: parsed.error.issues[0]?.message || LABEL.ERROR.INVALID_FIELD,
+      data: null,
+    };
+  }
+
+  return { ok: true as const, message: "", data: parsed.data };
+}
+
+export const validasiPinjaman = async (_limit: number, values: unknown) => {
   try {
-    const schema = PengajuanPinjamanSchema(limit);
-    const validateValues = schema.safeParse(values);
-
-    if (!validateValues.success) {
-      return { ok: false, message: LABEL.ERROR.INVALID_FIELD, data: null };
+    const validated = await validateMemberLoanInput(values);
+    if (!validated.ok || !validated.data) {
+      return { ok: false, message: validated.message, data: null };
     }
 
     const {
@@ -54,7 +184,7 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
       waktuPengembalian,
       noAnggota,
       jenisPinjaman,
-    } = validateValues.data;
+    } = validated.data;
 
     const angsuran = calculateLoanInstallment(
       jumlahPenghasilan,
@@ -118,6 +248,20 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
           : 0;
 
       if (jenisPinjaman === "BARANG") {
+        const netReceive = countReceive(
+          ajuanPinjaman,
+          angsuran.admin,
+          0,
+          pelunasanValue,
+        );
+        if (netReceive <= 0) {
+          return {
+            ok: false,
+            message: NET_RECEIVE_MIN_ERROR,
+            data: null,
+          };
+        }
+
         return {
           ok: true,
           message: "Validasi pinjaman berhasil.",
@@ -131,12 +275,7 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
             admin: angsuran.admin,
             pelunasan: pelunasanValue,
             monthlyInstallment: angsuran.monthlyInstallment,
-            receive: countReceive(
-              ajuanPinjaman,
-              angsuran.admin,
-              0,
-              pelunasanValue,
-            ),
+            receive: netReceive,
           },
         };
       }
@@ -151,6 +290,20 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
         return { ok: false, message: asuransi.message, data: null };
       }
 
+      const netReceive = countReceive(
+        ajuanPinjaman,
+        angsuran.admin,
+        asuransi.totalPremi,
+        pelunasanValue,
+      );
+      if (netReceive <= 0) {
+        return {
+          ok: false,
+          message: NET_RECEIVE_MIN_ERROR,
+          data: null,
+        };
+      }
+
       const dataAsuransi: ICalculateAsuransi = {
         lastPinjaman: {
           ok: lastPinjaman.ok,
@@ -161,12 +314,7 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
         admin: angsuran.admin,
         pelunasan: pelunasanValue,
         monthlyInstallment: angsuran.monthlyInstallment,
-        receive: countReceive(
-          ajuanPinjaman,
-          angsuran.admin,
-          asuransi.totalPremi,
-          pelunasanValue,
-        ),
+        receive: netReceive,
       };
 
       return {
@@ -185,21 +333,14 @@ export const validasiPinjaman = async (limit: number, values: unknown) => {
   }
 };
 
-export const insertPinjaman = async (limit: number, values: unknown) => {
+export const insertPinjaman = async (_limit: number, values: unknown) => {
   try {
-    const session = await auth();
-
-    if (!session?.user.noAnggota || !session?.user.role) {
+    const validated = await validateMemberLoanInput(values);
+    if (!validated.ok || !validated.data) {
       return {
         ok: false,
-        message: LABEL.ERROR.NOT_LOGIN,
+        message: validated.message,
       };
-    }
-
-    const schema = PengajuanPinjamanSchema(limit);
-    const parsed = schema.safeParse(values);
-    if (!parsed.success) {
-      return { ok: false, message: LABEL.ERROR.INVALID_FIELD };
     }
 
     const {
@@ -210,14 +351,7 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
       ajuanPinjaman,
       jumlahPenghasilan,
       strukGaji,
-    } = parsed.data;
-
-    if (noAnggota !== session.user.noAnggota) {
-      return {
-        ok: false,
-        message: LABEL.ERROR.NOT_ID_USER,
-      };
-    }
+    } = validated.data;
 
     const angsuran = calculateLoanInstallment(
       jumlahPenghasilan,
@@ -265,15 +399,6 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
     const pinjamanId = generateIdPinjaman(lastIdPinjaman, jenisPinjaman);
     const angsuranId = generateIdAngsuran(lastIdAngsuran);
 
-    const newUUID = uuidv4();
-    const nameStruk = `${noAnggota}/${newUUID}-struk-gaji.jpg`;
-
-    const struk = await uploadImage(strukGaji, nameStruk, "struk-gaji");
-
-    if (!struk.imageUrl) {
-      return { ok: false, message: "Gagal upload struk gaji" };
-    }
-
     let premi = 0;
     let asuransiData = null;
 
@@ -302,6 +427,26 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
       };
     }
 
+    const netReceive = countReceive(
+      ajuanPinjaman,
+      angsuran.admin,
+      premi,
+      pelunasanValue,
+    );
+
+    if (netReceive <= 0) {
+      return { ok: false, message: NET_RECEIVE_MIN_ERROR };
+    }
+
+    const newUUID = uuidv4();
+    const nameStruk = `${noAnggota}/${newUUID}-struk-gaji.jpg`;
+
+    const struk = await uploadImage(strukGaji, nameStruk, "struk-gaji");
+
+    if (!struk.imageUrl) {
+      return { ok: false, message: "Gagal upload struk gaji" };
+    }
+
     const dataPinjaman = {
       noPinjaman: pinjamanId,
       tujuanPinjaman,
@@ -309,12 +454,7 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
       waktuPengembalian,
       jenisPinjman: jenisPinjaman,
       ajuanPinjaman: ajuanPinjaman.toString(),
-      jumlahDiterima: countReceive(
-        ajuanPinjaman,
-        angsuran.admin,
-        premi,
-        pelunasanValue,
-      ).toString(),
+      jumlahDiterima: netReceive.toString(),
       strukGaji: struk.imageUrl,
       jumlahPenghasilan: jumlahPenghasilan.toString(),
     };
@@ -343,8 +483,6 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
         await tx.insert(asuransiTable).values(asuransiData);
       }
 
-      await notifPinjaman({ data: insertPinjaman });
-
       return insertPinjaman;
     });
 
@@ -353,6 +491,12 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
         ok: false,
         message: "Pengajuan pinjaman gagal.",
       };
+    }
+
+    try {
+      await notifPinjaman({ data: result });
+    } catch (notifError) {
+      console.error("Gagal membuat notifikasi pinjaman:", notifError);
     }
 
     const tagsToRevalidate = Array.from(
@@ -375,15 +519,13 @@ export const insertPinjaman = async (limit: number, values: unknown) => {
 };
 
 export const validasiTambahPinjaman = async (
-  limit: number,
+  _limit: number,
   values: unknown,
 ) => {
   try {
-    const schema = TambahPinjamanSchema(limit);
-    const validateValues = schema.safeParse(values);
-
-    if (!validateValues.success) {
-      return { ok: false, message: LABEL.ERROR.INVALID_FIELD, data: null };
+    const validated = await validatePetugasLoanInput(values);
+    if (!validated.ok || !validated.data) {
+      return { ok: false, message: validated.message, data: null };
     }
 
     const {
@@ -392,7 +534,7 @@ export const validasiTambahPinjaman = async (
       waktuPengembalian,
       noAnggota,
       jenisPinjaman,
-    } = validateValues.data;
+    } = validated.data;
 
     const angsuran = calculateLoanInstallment(
       jumlahPenghasilan,
@@ -441,7 +583,7 @@ export const validasiTambahPinjaman = async (
         };
       }
 
-      if (["ERROR", "PENDING"].includes(lastPinjaman.status)) {
+      if (["ERROR", "PENDING", "BELUM_LUNAS"].includes(lastPinjaman.status)) {
         return {
           ok: false,
           message: lastPinjaman.message,
@@ -449,9 +591,26 @@ export const validasiTambahPinjaman = async (
         };
       }
 
-      const pelunasanValue = lastPinjaman.data?.pelunasan ?? 0;
+      const pelunasanValue =
+        lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN" && lastPinjaman.data
+          ? lastPinjaman.data.pelunasan
+          : 0;
 
       if (jenisPinjaman === "BARANG") {
+        const netReceive = countReceive(
+          ajuanPinjaman,
+          angsuran.admin,
+          0,
+          pelunasanValue,
+        );
+        if (netReceive <= 0) {
+          return {
+            ok: false,
+            message: NET_RECEIVE_MIN_ERROR,
+            data: null,
+          };
+        }
+
         return {
           ok: true,
           message: "Validasi pinjaman berhasil.",
@@ -465,12 +624,7 @@ export const validasiTambahPinjaman = async (
             admin: angsuran.admin,
             pelunasan: pelunasanValue,
             monthlyInstallment: angsuran.monthlyInstallment,
-            receive: countReceive(
-              ajuanPinjaman,
-              angsuran.admin,
-              0,
-              pelunasanValue,
-            ),
+            receive: netReceive,
           },
         };
       }
@@ -485,6 +639,20 @@ export const validasiTambahPinjaman = async (
         return { ok: false, message: asuransi.message, data: null };
       }
 
+      const netReceive = countReceive(
+        ajuanPinjaman,
+        angsuran.admin,
+        asuransi.totalPremi,
+        pelunasanValue,
+      );
+      if (netReceive <= 0) {
+        return {
+          ok: false,
+          message: NET_RECEIVE_MIN_ERROR,
+          data: null,
+        };
+      }
+
       const dataAsuransi: ICalculateAsuransi = {
         lastPinjaman: {
           ok: lastPinjaman.ok,
@@ -495,12 +663,7 @@ export const validasiTambahPinjaman = async (
         admin: angsuran.admin,
         pelunasan: pelunasanValue,
         monthlyInstallment: angsuran.monthlyInstallment,
-        receive: countReceive(
-          ajuanPinjaman,
-          angsuran.admin,
-          asuransi.totalPremi,
-          pelunasanValue,
-        ),
+        receive: netReceive,
       };
 
       return {
@@ -519,28 +682,14 @@ export const validasiTambahPinjaman = async (
   }
 };
 
-export const tambahPinjaman = async (limit: number, values: unknown) => {
+export const tambahPinjaman = async (_limit: number, values: unknown) => {
   try {
-    const session = await auth();
-
-    if (
-      !session?.user.noAnggota ||
-      !session?.user.role ||
-      session?.user.role === "USER"
-    ) {
+    const validated = await validatePetugasLoanInput(values);
+    if (!validated.ok || !validated.data) {
       return {
         ok: false,
-        message:
-          !session?.user.noAnggota || !session?.user.role
-            ? LABEL.ERROR.NOT_LOGIN
-            : LABEL.ERROR.UNAUTHORIZED,
+        message: validated.message,
       };
-    }
-
-    const schema = TambahPinjamanSchema(limit);
-    const parsed = schema.safeParse(values);
-    if (!parsed.success) {
-      return { ok: false, message: LABEL.ERROR.INVALID_FIELD };
     }
 
     const {
@@ -554,7 +703,7 @@ export const tambahPinjaman = async (limit: number, values: unknown) => {
       strukGaji,
       isAngsuran,
       angsuran,
-    } = parsed.data;
+    } = validated.data;
 
     const calculateAngsuran = calculateLoanInstallment(
       jumlahPenghasilan,
@@ -590,29 +739,20 @@ export const tambahPinjaman = async (limit: number, values: unknown) => {
       };
     }
 
-    if (["ERROR", "PENDING"].includes(lastPinjaman.status)) {
+    if (["ERROR", "PENDING", "BELUM_LUNAS"].includes(lastPinjaman.status)) {
       return {
         ok: false,
         message: lastPinjaman.message,
       };
     }
 
-    const pelunasanValue = lastPinjaman.data?.pelunasan ?? 0;
+    const pelunasanValue =
+      lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN" && lastPinjaman.data
+        ? lastPinjaman.data.pelunasan
+        : 0;
 
     const pinjamanId = generateIdPinjaman(lastIdPinjaman, jenisPinjaman);
-    const angsuranId = generateIdAngsuran(lastIdAngsuran);
-
-    let strukUrl: string | null = null;
-
-    if (strukGaji instanceof File) {
-      const newUUID = uuidv4();
-      const nameStruk = `${noAnggota}/${newUUID}-struk-gaji.jpg`;
-      const struk = await uploadImage(strukGaji, nameStruk, "struk-gaji");
-      if (!struk.imageUrl) {
-        return { ok: false, message: "Gagal upload struk gaji" };
-      }
-      strukUrl = struk.imageUrl;
-    }
+    let currentAngsuranId = lastIdAngsuran;
 
     let premi = 0;
     let asuransiData = null;
@@ -642,30 +782,52 @@ export const tambahPinjaman = async (limit: number, values: unknown) => {
         masaAsuransiJK: asuransi.tenor,
         premi,
       };
+    }
 
+    if (lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN") {
       if (
-        ["BELUM_LUNAS", "SUDAH_LUNAS_SEBAGIAN"].includes(lastPinjaman.status)
+        !lastPinjaman.data?.angsuranKe ||
+        !lastPinjaman.data?.angsuranDari
       ) {
-        if (
-          !lastPinjaman.data?.angsuranKe ||
-          !lastPinjaman.data?.angsuranDari
-        ) {
-          return {
-            ok: false,
-            message: "Data angsuran sebelumnya tidak ditemukan",
-          };
-        }
-
-        updatePinjaman = true;
-        updateAngsuran = {
-          noAngsuran: angsuranId,
-          pinjamanId: lastPinjaman.data.pinjamanId,
-          angsuranPinjamanKe: lastPinjaman.data.angsuranKe + 1,
-          angsuranPinjamanDari: lastPinjaman.data.angsuranDari,
-          jumlahAngsuran: lastPinjaman.data.pelunasan.toString(),
-          statusAngsuran: "COMPLETED" as StatusAngsuranType,
+        return {
+          ok: false,
+          message: "Data angsuran sebelumnya tidak ditemukan",
         };
       }
+
+      updatePinjaman = true;
+      currentAngsuranId = generateIdAngsuran(currentAngsuranId);
+      updateAngsuran = {
+        noAngsuran: currentAngsuranId,
+        pinjamanId: lastPinjaman.data.pinjamanId,
+        angsuranPinjamanKe: lastPinjaman.data.angsuranKe + 1,
+        angsuranPinjamanDari: lastPinjaman.data.angsuranDari,
+        jumlahAngsuran: lastPinjaman.data.pelunasan.toString(),
+        statusAngsuran: "COMPLETED" as StatusAngsuranType,
+      };
+    }
+
+    const netReceive = countReceive(
+      ajuanPinjaman,
+      calculateAngsuran.admin,
+      premi,
+      pelunasanValue,
+    );
+
+    if (netReceive <= 0) {
+      return { ok: false, message: NET_RECEIVE_MIN_ERROR };
+    }
+
+    let strukUrl: string | null = null;
+
+    if (strukGaji instanceof File) {
+      const newUUID = uuidv4();
+      const nameStruk = `${noAnggota}/${newUUID}-struk-gaji.jpg`;
+      const struk = await uploadImage(strukGaji, nameStruk, "struk-gaji");
+      if (!struk.imageUrl) {
+        return { ok: false, message: "Gagal upload struk gaji" };
+      }
+      strukUrl = struk.imageUrl;
     }
 
     const dataPinjaman = {
@@ -676,37 +838,38 @@ export const tambahPinjaman = async (limit: number, values: unknown) => {
       waktuPengembalian,
       jenisPinjman: jenisPinjaman,
       ajuanPinjaman: ajuanPinjaman.toString(),
-      jumlahDiterima: countReceive(
-        ajuanPinjaman,
-        calculateAngsuran.admin,
-        premi,
-        pelunasanValue,
-      ).toString(),
+      jumlahDiterima: netReceive.toString(),
       strukGaji: strukUrl ?? "none",
       jumlahPenghasilan: jumlahPenghasilan.toString(),
     };
 
     const dataAngsuran =
       isAngsuran && angsuran && angsuran.length > 0
-        ? angsuran.map((item) => ({
-            noAngsuran: generateIdAngsuran(angsuranId),
-            tanggalAngsuran: item.tanggalAngsuran,
-            pinjamanId,
-            angsuranPinjamanKe: item.keAngsuran,
-            angsuranPinjamanDari: waktuPengembalian,
-            jumlahAngsuran: item.jumlahAngsuran.toString(),
-            statusAngsuran: "ONPROGRESS" as StatusAngsuranType,
-          }))
-        : [
-            {
-              noAngsuran: generateIdAngsuran(angsuranId),
+        ? angsuran.map((item) => {
+            currentAngsuranId = generateIdAngsuran(currentAngsuranId);
+            return {
+              noAngsuran: currentAngsuranId,
+              tanggalAngsuran: item.tanggalAngsuran,
               pinjamanId,
-              angsuranPinjamanKe: 0,
+              angsuranPinjamanKe: item.keAngsuran,
               angsuranPinjamanDari: waktuPengembalian,
-              jumlahAngsuran: calculateAngsuran.monthlyInstallment.toString(),
+              jumlahAngsuran: item.jumlahAngsuran.toString(),
               statusAngsuran: "ONPROGRESS" as StatusAngsuranType,
-            },
-          ];
+            };
+          })
+        : (() => {
+            currentAngsuranId = generateIdAngsuran(currentAngsuranId);
+            return [
+              {
+                noAngsuran: currentAngsuranId,
+                pinjamanId,
+                angsuranPinjamanKe: 0,
+                angsuranPinjamanDari: waktuPengembalian,
+                jumlahAngsuran: calculateAngsuran.monthlyInstallment.toString(),
+                statusAngsuran: "ONPROGRESS" as StatusAngsuranType,
+              },
+            ];
+          })();
 
     const result = await db.transaction(async (tx) => {
       try {
@@ -721,7 +884,11 @@ export const tambahPinjaman = async (limit: number, values: unknown) => {
             throw new Error("Gagal menyelesaikan pinjaman sebelumnya");
 
           await tx.insert(angsuranTable).values(updateAngsuran);
-          // tidak return isCompleted, biarkan lanjut ke bawah
+
+          await tx
+            .update(angsuranTable)
+            .set({ statusAngsuran: "COMPLETED" })
+            .where(eq(angsuranTable.pinjamanId, updateAngsuran.pinjamanId));
         }
 
         const [insertPinjaman] = await tx
@@ -778,7 +945,7 @@ export const updateStatusPinjaman = async (values: unknown) => {
   try {
     const session = await auth();
 
-    if (!session?.user.noAnggota || !session?.user.role) {
+    if (!session?.user.id || !session?.user.role) {
       return {
         ok: false,
         message: LABEL.ERROR.NOT_LOGIN,
@@ -801,51 +968,88 @@ export const updateStatusPinjaman = async (values: unknown) => {
     const { pinjamanId, noAnggota, jenisPinjaman, action } =
       validateValues.data;
 
-    if (action === "APPROVED") {
-      const lastPinjaman = await getLastPinjamanById(
-        noAnggota,
-        jenisPinjaman,
-        "APPROVED",
-      );
+    const lastPinjaman =
+      action === "APPROVED"
+        ? await getLastPinjamanById(noAnggota, jenisPinjaman, "APPROVED")
+        : null;
+    const lastIdAngsuran =
+      action === "APPROVED" &&
+      lastPinjaman?.data &&
+      lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN"
+        ? await getLastIdAngsuran()
+        : null;
 
-      // berikan notif kalau pinjaman sudah selesai
-      if (lastPinjaman.data && lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN") {
-        const lastIdAngsuran = await getLastIdAngsuran();
+    const txResult = await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({
+          statusPinjaman: pinjamanTable.statusPinjaman,
+          jumlahDiterima: pinjamanTable.jumlahDiterima,
+        })
+        .from(pinjamanTable)
+        .where(eq(pinjamanTable.noPinjaman, pinjamanId))
+        .for("update")
+        .limit(1);
 
-        const { pinjamanId, angsuranKe, angsuranDari, pelunasan } =
-          lastPinjaman.data;
-
-        await db.transaction(async (tx) => {
-          await tx
-            .update(pinjamanTable)
-            .set({ statusPinjaman: "COMPLETED" })
-            .where(eq(pinjamanTable.noPinjaman, pinjamanId));
-
-          await tx.insert(angsuranTable).values({
-            noAngsuran: generateIdAngsuran(lastIdAngsuran),
-            pinjamanId: pinjamanId,
-            angsuranPinjamanKe: angsuranKe + 1,
-            angsuranPinjamanDari: angsuranDari,
-            jumlahAngsuran: pelunasan.toString(),
-            statusAngsuran: "COMPLETED",
-          });
-
-          await tx
-            .update(angsuranTable)
-            .set({ statusAngsuran: "COMPLETED" })
-            .where(eq(angsuranTable.pinjamanId, pinjamanId));
-        });
+      if (!target || target.statusPinjaman !== "PENDING") {
+        return { ok: false as const, reason: "NOT_PENDING" as const };
       }
-    }
 
-    const [result] = await db
-      .update(pinjamanTable)
-      .set({ statusPinjaman: action })
-      .where(eq(pinjamanTable.noPinjaman, pinjamanId))
-      .returning();
+      if (action === "APPROVED" && Number(target.jumlahDiterima) <= 0) {
+        return { ok: false as const, reason: "INVALID_NET_RECEIVE" as const };
+      }
 
-    if (result) {
-      await notifPinjaman({ data: result });
+      const [updated] = await tx
+        .update(pinjamanTable)
+        .set({ statusPinjaman: action })
+        .where(
+          and(
+            eq(pinjamanTable.noPinjaman, pinjamanId),
+            eq(pinjamanTable.statusPinjaman, "PENDING"),
+          ),
+        )
+        .returning();
+
+      if (!updated) {
+        return { ok: false as const, reason: "NOT_PENDING" as const };
+      }
+
+      if (
+        action === "APPROVED" &&
+        lastPinjaman?.data &&
+        lastPinjaman.status === "SUDAH_LUNAS_SEBAGIAN"
+      ) {
+        const {
+          pinjamanId: oldPinjamanId,
+          angsuranKe,
+          angsuranDari,
+          pelunasan,
+        } = lastPinjaman.data;
+
+        await tx
+          .update(pinjamanTable)
+          .set({ statusPinjaman: "COMPLETED" })
+          .where(eq(pinjamanTable.noPinjaman, oldPinjamanId));
+
+        await tx.insert(angsuranTable).values({
+          noAngsuran: generateIdAngsuran(lastIdAngsuran),
+          pinjamanId: oldPinjamanId,
+          angsuranPinjamanKe: angsuranKe + 1,
+          angsuranPinjamanDari: angsuranDari,
+          jumlahAngsuran: pelunasan.toString(),
+          statusAngsuran: "COMPLETED",
+        });
+
+        await tx
+          .update(angsuranTable)
+          .set({ statusAngsuran: "COMPLETED" })
+          .where(eq(angsuranTable.pinjamanId, oldPinjamanId));
+      }
+
+      return { ok: true as const, data: updated };
+    });
+
+    if (txResult.ok) {
+      await notifPinjaman({ data: txResult.data });
 
       const tagsToRevalidate = Array.from(
         new Set([
@@ -858,12 +1062,19 @@ export const updateStatusPinjaman = async (values: unknown) => {
       tagsToRevalidate.forEach((tag) => revalidateTag(tag));
 
       return { ok: true, message: "update pinjaman berhasil" };
-    } else {
+    }
+
+    if (txResult.reason === "INVALID_NET_RECEIVE") {
       return {
         ok: false,
-        message: "update pinjaman gagal",
+        message: NET_RECEIVE_MIN_ERROR,
       };
     }
+
+    return {
+      ok: false,
+      message: "Pinjaman tidak ditemukan atau sudah diproses",
+    };
   } catch (error) {
     console.error("error update status pinjaman : ", error);
     return {

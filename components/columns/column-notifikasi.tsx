@@ -25,9 +25,12 @@ import {
 } from "../ui/dialog";
 import { Textarea } from "../ui/textarea";
 
-function judulPesan(pesan: string): string | null {
+function judulPesan(pesan: string): string {
+  if (!pesan) return "-";
   const match = pesan.match(/\*([^*]+)\*/);
-  return match ? match[1] : null;
+  if (match?.[1]) return match[1].trim();
+  const firstLine = pesan.trim().split(/\r?\n/)[0] ?? "";
+  return firstLine.length > 60 ? `${firstLine.slice(0, 57)}...` : firstLine;
 }
 
 export const columnNotifikasi: ColumnDef<TGetNotifikasi>[] = [
@@ -45,7 +48,14 @@ export const columnNotifikasi: ColumnDef<TGetNotifikasi>[] = [
     enableHiding: false,
     cell: ({ row }) => {
       const formattedString = judulPesan(row.getValue("messageNotification"));
-      return <div className="capitalize">{formattedString}</div>;
+      return (
+        <div
+          className="max-w-[280px] truncate"
+          title={row.getValue("messageNotification")}
+        >
+          {formattedString}
+        </div>
+      );
     },
   },
   {
@@ -132,7 +142,8 @@ function DialogDetail({ value }: TDialog) {
         <Textarea
           className="h-48 max-h-56 resize-none"
           placeholder="Type your message here."
-          defaultValue={value.messageNotification}
+          value={value.messageNotification}
+          readOnly
           id={value.idNotification}
         />
         <DialogFooter>

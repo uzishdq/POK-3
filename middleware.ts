@@ -25,15 +25,14 @@ export async function middleware(request: NextRequest) {
   const isApiRoute = nextUrl.pathname.startsWith(DEFAULT_API_URL);
   const isPublicApi = nextUrl.pathname.startsWith(PUBLIC_API_URL);
   const isProtectedRoute = nextUrl.pathname.startsWith(PROTECTED_ROUTE);
-  const isBendaharaRoute = BENDAHARA_ROUTES.includes(nextUrl.pathname);
+  const isBendaharaRoute = BENDAHARA_ROUTES.some(
+    (route) =>
+      nextUrl.pathname === route || nextUrl.pathname.startsWith(`${route}/`)
+  );
 
   if (isPublicRoute) {
-    if (session) {
-      if (session?.user.statusUser === "APPROVED") {
-        return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
-      } else if (session?.user.statusUser === "REJECTED") {
-        return NextResponse.redirect(new URL(ROUTES.PUBLIC.LOGIN, nextUrl));
-      }
+    if (session?.user.statusUser === "APPROVED") {
+      return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
     }
     return NextResponse.next();
   }
@@ -44,26 +43,30 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
   }
 
-  if (isProtectedRoute && session?.user.role === "USER") {
+  if (!session || !session.user) {
+    return NextResponse.redirect(new URL(ROUTES.PUBLIC.LOGIN, nextUrl));
+  }
+
+  if (session.user.statusUser === "REJECTED") {
+    return NextResponse.redirect(new URL(ROUTES.PUBLIC.LOGIN, nextUrl));
+  }
+
+  if (isProtectedRoute && session.user.role === "USER") {
     return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
   }
 
-  if (isBendaharaRoute && session?.user.role === "SEKRETARIS") {
+  if (isBendaharaRoute && session.user.role === "SEKRETARIS") {
     return NextResponse.redirect(
       new URL(ROUTES.AUTH.PETUGAS.DASHBOARD, nextUrl)
     );
   }
 
-  if (isLoginRequired && session?.user.statusUser === "APPROVED") {
+  if (isLoginRequired && session.user.statusUser === "APPROVED") {
     return NextResponse.redirect(new URL(DEFAULT_LOGIN_REDIRECT, nextUrl));
   }
 
-  if (isAuthRoute && session?.user.statusUser === "PENDING") {
+  if (isAuthRoute && session.user.statusUser === "PENDING") {
     return NextResponse.redirect(new URL(LOGIN_REQUIRED, nextUrl));
-  }
-
-  if (!session || !session.user) {
-    return NextResponse.redirect(new URL(ROUTES.PUBLIC.LOGIN, nextUrl));
   }
 
   return NextResponse.next();

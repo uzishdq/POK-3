@@ -4,28 +4,18 @@ import { db } from "@/lib/db";
 import { notificationsTable } from "@/lib/db/schema";
 import { TGetNotifikasi } from "@/lib/types/notifikasi";
 import { desc } from "drizzle-orm";
-import { unstable_cache } from "next/cache";
 
-export const getNotifikasi = unstable_cache(
-  async () => {
-    try {
-      const result = await db
-        .select()
-        .from(notificationsTable)
-        .orderBy(desc(notificationsTable.tanggalNotification));
+// Query langsung tanpa unstable_cache karena tabel notifications (>2MB) melewati batas cache 2MB Next.js
+export async function getNotifikasi() {
+  try {
+    const result = await db
+      .select()
+      .from(notificationsTable)
+      .orderBy(desc(notificationsTable.tanggalNotification));
 
-      if (result.length > 0) {
-        return { ok: true, data: result as TGetNotifikasi[] };
-      } else {
-        return { ok: true, data: [] as TGetNotifikasi[] };
-      }
-    } catch (error) {
-      console.error("error data jabatan : ", error);
-      return { ok: false, data: null };
-    }
-  },
-  ["get-notifikasi"],
-  {
-    tags: ["get-notifikasi"],
+    return { ok: true, data: result as TGetNotifikasi[] };
+  } catch (error) {
+    console.error("error data notifikasi : ", error);
+    return { ok: false, data: null };
   }
-);
+}

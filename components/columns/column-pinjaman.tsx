@@ -40,84 +40,116 @@ import { ROUTES } from "@/lib/constan";
 import { BadgeCustom } from "./badge-custom";
 import { TLaporanPinjaman } from "@/lib/types/laporan";
 
+const sortablePinjamanHeader = <T,>(
+  label: string,
+  alignRight = false,
+): ColumnDef<T>["header"] => {
+  function SortableHeader({
+    column,
+  }: Parameters<Exclude<ColumnDef<T>["header"], string | undefined>>[0]) {
+    return (
+      <div className={alignRight ? "flex justify-end" : undefined}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={alignRight ? "-mr-3 h-8" : "-ml-3 h-8"}
+          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        >
+          {label}
+          <ArrowUpDown className="ml-1.5 h-3.5 w-3.5" />
+        </Button>
+      </div>
+    );
+  }
+  return SortableHeader;
+};
+
+const isValidDocLink = (url?: string | null) =>
+  Boolean(url && (/^https?:\/\//.test(url) || url.startsWith("/")));
+
 export const columnPinjamanPetugas: ColumnDef<TPinjaman>[] = [
   {
     accessorKey: "noAnggota",
-    header: "No Anggota",
+    header: sortablePinjamanHeader<TPinjaman>("No Anggota"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("noAnggota")}</div>
+      <div className="font-medium tabular-nums">
+        {row.getValue("noAnggota")}
+      </div>
     ),
   },
   {
     accessorKey: "namaAnggota",
-    header: "Nama",
+    header: sortablePinjamanHeader<TPinjaman>("Nama"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("namaAnggota")}</div>
+      <div className="font-medium">{row.getValue("namaAnggota")}</div>
     ),
   },
   {
     accessorKey: "namaUnitKerja",
-    header: "Unit Kerja",
+    header: sortablePinjamanHeader<TPinjaman>("Unit Kerja"),
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("namaUnitKerja")}</div>
+      <div className="text-muted-foreground">
+        {row.getValue("namaUnitKerja")}
+      </div>
     ),
   },
   {
     accessorKey: "noPinjaman",
-    header: "No Pinjaman",
+    header: sortablePinjamanHeader<TPinjaman>("No Pinjaman"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("noPinjaman")}</div>
+      <div className="font-mono text-xs">{row.getValue("noPinjaman")}</div>
     ),
   },
   {
     accessorKey: "tanggalPinjaman",
     enableHiding: false,
-    header: ({ column }) => {
-      return (
-        <Button
-          variant="ghost"
-          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-        >
-          Tanggal
-          <ArrowUpDown className="ml-2 h-4 w-4" />
-        </Button>
-      );
-    },
+    header: sortablePinjamanHeader<TPinjaman>("Tanggal"),
     cell: ({ row }) => {
       const formattedDate = formatDatebyMonth(row.getValue("tanggalPinjaman"));
-      return <div className="capitalize">{formattedDate}</div>;
+      return <div>{formattedDate}</div>;
     },
-  },
-  {
-    accessorKey: "jenisPinjman",
-    header: "Jenis",
-    enableHiding: false,
-    cell: ({ row }) => (
-      <BadgeCustom
-        value={row.getValue("jenisPinjman")}
-        category="jenisPinjaman"
-      />
-    ),
   },
   {
     accessorKey: "ajuanPinjaman",
-    header: "Jumlah Pinjaman",
+    header: sortablePinjamanHeader<TPinjaman>("Pokok Pinjaman", true),
     enableHiding: false,
     cell: ({ row }) => {
       const formatted = formatToIDR(row.getValue("ajuanPinjaman"));
-      return <div className="font-semibold">{formatted}</div>;
+      return <div className="text-right font-semibold tabular-nums">{formatted}</div>;
     },
   },
   {
-    accessorKey: "waktuPengembalian",
-    header: "Tenor",
+    accessorKey: "angsuranKe",
+    header: sortablePinjamanHeader<TPinjaman>("Cicilan / Terbayar", true),
     cell: ({ row }) => {
+      const ke = row.original.angsuranKe ?? 0;
+      const tenor = row.original.waktuPengembalian;
+      const paid = row.original.totalBayar ?? 0;
       return (
-        <div className="font-semibold">
-          {row.getValue("waktuPengembalian")} Bulan
+        <div className="text-right tabular-nums">
+          <div className="text-xs text-muted-foreground">
+            Ke-{ke}/{tenor} bln
+          </div>
+          <div className="font-medium">{formatToIDR(paid)}</div>
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: "sisaBayar",
+    header: sortablePinjamanHeader<TPinjaman>("Est. Sisa", true),
+    cell: ({ row }) => {
+      const sisa = row.original.sisaBayar ?? 0;
+      return (
+        <div
+          className={`text-right tabular-nums font-semibold ${
+            sisa > 0 ? "text-amber-700" : "text-green-600"
+          }`}
+        >
+          {formatToIDR(sisa)}
         </div>
       );
     },
@@ -141,6 +173,7 @@ export const columnPinjamanPetugas: ColumnDef<TPinjaman>[] = [
 
       const isPending = dataRows.statusPinjaman === "PENDING";
       const isCompleted = dataRows.statusPinjaman === "COMPLETED";
+      const hasStruk = isValidDocLink(dataRows.strukGaji);
 
       return (
         <DropdownMenu>
@@ -184,18 +217,20 @@ export const columnPinjamanPetugas: ColumnDef<TPinjaman>[] = [
 
             {!isCompleted && (
               <>
-                <DropdownMenuItem>
-                  <Link
-                    href={row.original.strukGaji}
-                    target="_blank"
-                    className="w-full"
-                  >
-                    <Button size="icon" variant="ghost" className="w-full">
-                      <FileImage className="mr-2 h-4 w-4" />
-                      Struk Gaji
-                    </Button>
-                  </Link>
-                </DropdownMenuItem>
+                {hasStruk && (
+                  <DropdownMenuItem>
+                    <Link
+                      href={dataRows.strukGaji}
+                      target="_blank"
+                      className="w-full"
+                    >
+                      <Button size="icon" variant="ghost" className="w-full">
+                        <FileImage className="mr-2 h-4 w-4" />
+                        Struk Gaji
+                      </Button>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem>
                   <Link
                     href={ROUTES.AUTH.PETUGAS.PINJAMAN.SURAT_PINJAMAN(

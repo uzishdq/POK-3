@@ -108,7 +108,11 @@ export const updateMaster = async (
       .update(masterTable)
       .set({
         nikMaster: validateValues.data.nikMaster,
-        nipMaster: validateValues.data.nipMaster,
+        nipMaster:
+          validateValues.data.nipMaster &&
+          validateValues.data.nipMaster.trim() !== ""
+            ? validateValues.data.nipMaster.trim()
+            : null,
         namaMaster: validateValues.data.namaMaster,
         tanggalLahirMaster: validateValues.data.tanggalLahirMaster,
         tempatLahirMaster: validateValues.data.tempatLahirMaster,

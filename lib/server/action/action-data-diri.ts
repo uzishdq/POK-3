@@ -35,34 +35,38 @@ export const updateDataDiri = async (
 
     if (session.user.id && session.user.noAnggota) {
       const { namaBank, noRek, noTelp, pilManasuka } = validateValues.data;
-
-      const updateMaster = await db
-        .update(userTable)
-        .set({ statusUser: "APPROVED" })
-        .where(eq(userTable.idUser, session.user.id))
-        .returning();
-
-      if (updateMaster.length === 0) {
-        return {
-          ok: false,
-          message: "simpan data gagal",
-        };
-      }
-
       const sukamana: number = pilManasuka ? pilManasuka : 0;
 
-      const result = await db
-        .update(anggotaTable)
-        .set({
-          noTelpAnggota: noTelp,
-          bankAnggota: namaBank,
-          rekeningAnggota: noRek,
-          pilihanSukamana: sukamana.toString(),
-        })
-        .where(eq(anggotaTable.noAnggota, session.user.noAnggota))
-        .returning();
+      const result = await db.transaction(async (tx) => {
+        const updateUser = await tx
+          .update(userTable)
+          .set({ statusUser: "APPROVED" })
+          .where(eq(userTable.idUser, session.user.id!))
+          .returning();
 
-      if (result.length === 0) {
+        if (updateUser.length === 0) {
+          return null;
+        }
+
+        const updatedAnggota = await tx
+          .update(anggotaTable)
+          .set({
+            noTelpAnggota: noTelp,
+            bankAnggota: namaBank,
+            rekeningAnggota: noRek,
+            pilihanSukamana: sukamana.toString(),
+          })
+          .where(eq(anggotaTable.noAnggota, session.user.noAnggota!))
+          .returning();
+
+        if (updatedAnggota.length === 0) {
+          throw new Error("Data anggota tidak ditemukan");
+        }
+
+        return updatedAnggota;
+      });
+
+      if (!result) {
         return {
           ok: false,
           message: "simpan data gagal",

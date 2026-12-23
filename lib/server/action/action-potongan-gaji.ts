@@ -79,6 +79,7 @@ export async function insertPotongan(
     const historyPotongan = setPotonganGaji(rows);
     let angsuranCompletedData: typeTInputAngsuran[] = [];
     const pinjamanToNoAnggota = new Map<string, string>();
+    let currentAngsuranId = angsuranId;
 
     // ===== SET SIMPANAN & PINJAMAN =====
     for (const row of rows) {
@@ -95,9 +96,11 @@ export async function insertPotongan(
         if (amount > 0) {
           const id = simpananId[simpanan.jenis]?.id || null;
           const jenis = simpanan.jenis as JenisSimpananType;
+          const nextSimpananId = generateIdSimpanan(id, jenis);
+          simpananId[simpanan.jenis] = { id: nextSimpananId, jenis };
 
           simpananData.push({
-            noSimpanan: generateIdSimpanan(id, jenis),
+            noSimpanan: nextSimpananId,
             noAnggota: row.noAnggota,
             jenisSimpanan: jenis,
             jumlahSimpanan: amount.toString(),
@@ -110,9 +113,10 @@ export async function insertPotongan(
           row.angsuranKeProduktif < row.angsuranDariProduktif;
         const targetList = isOnProgress ? angsuranData : angsuranCompletedData;
         pinjamanToNoAnggota.set(row.pinjamanProduktif, row.noAnggota);
+        currentAngsuranId = generateIdAngsuran(currentAngsuranId);
 
         targetList.push({
-          noAngsuran: generateIdAngsuran(angsuranId),
+          noAngsuran: currentAngsuranId,
           pinjamanId: row.pinjamanProduktif,
           jenisPinjaman: "PRODUKTIF",
           angsuranPinjamanKe: row.angsuranKeProduktif,
@@ -126,9 +130,10 @@ export async function insertPotongan(
         const isOnProgress = row.angsuranKeBarang < row.angsuranDariBarang;
         const targetList = isOnProgress ? angsuranData : angsuranCompletedData;
         pinjamanToNoAnggota.set(row.pinjamanBarang, row.noAnggota);
+        currentAngsuranId = generateIdAngsuran(currentAngsuranId);
 
         targetList.push({
-          noAngsuran: generateIdAngsuran(angsuranId),
+          noAngsuran: currentAngsuranId,
           pinjamanId: row.pinjamanBarang,
           jenisPinjaman: "BARANG",
           angsuranPinjamanKe: row.angsuranKeBarang,
@@ -145,7 +150,10 @@ export async function insertPotongan(
     for (const angsuran of angsuranCompletedData) {
       const pinjamanId = angsuran.pinjamanId;
 
-      const cekPelunasan = await cekPelunasanPotongGaji(pinjamanId);
+      const cekPelunasan = await cekPelunasanPotongGaji(
+        pinjamanId,
+        Number(angsuran.jumlahAngsuran),
+      );
 
       if (!cekPelunasan.isCompleted) {
         angsuran.statusAngsuran = "ONPROGRESS";
@@ -241,6 +249,11 @@ export async function insertPotongan(
               .update(pinjamanTable)
               .set({ statusPinjaman: "COMPLETED" })
               .where(inArray(pinjamanTable.noPinjaman, completedPinjamanIds));
+
+            await tx
+              .update(angsuranTable)
+              .set({ statusAngsuran: "COMPLETED" })
+              .where(inArray(angsuranTable.pinjamanId, completedPinjamanIds));
           }
         }
 

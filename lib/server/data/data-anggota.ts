@@ -230,6 +230,7 @@ export const getNumberNonUserRole = unstable_cache(
         .where(
           and(
             isNotNull(anggotaTable.noTelpAnggota),
+            eq(anggotaTable.statusAnggota, "ACTIVE"),
             not(eq(userTable.role, "USER")),
           ),
         );

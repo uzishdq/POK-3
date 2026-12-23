@@ -2,7 +2,7 @@
 
 import * as z from "zod";
 import { db } from "@/lib/db";
-import { and, eq, gt, max, sum } from "drizzle-orm";
+import { and, eq, gt, inArray, max, sum } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import {
   cekPelunasanSchema,
@@ -60,7 +60,8 @@ export const validasiPelunasan = async (
       .where(
         and(
           eq(pinjamanTable.noPinjaman, validateValues.data.pinjamanId),
-          eq(pinjamanTable.noAnggota, session.user.noAnggota)
+          eq(pinjamanTable.noAnggota, session.user.noAnggota),
+          eq(pinjamanTable.statusPinjaman, "APPROVED")
         )
       )
       .limit(1);
@@ -71,7 +72,31 @@ export const validasiPelunasan = async (
         message: "validasi pelunasan pinjaman gagal, tidak ada pinjaman aktif",
         data: null,
       };
-    } else {
+    }
+
+    const [existingPelunasan] = await db
+      .select({ noPelunasanPinjaman: pelunasanPinjamanTable.noPelunasanPinjaman })
+      .from(pelunasanPinjamanTable)
+      .where(
+        and(
+          eq(pelunasanPinjamanTable.pinjamanId, validateValues.data.pinjamanId),
+          inArray(pelunasanPinjamanTable.statusPelunasanPinjaman, [
+            "PENDING",
+            "APPROVED",
+          ])
+        )
+      )
+      .limit(1);
+
+    if (existingPelunasan) {
+      return {
+        ok: false,
+        message: `Pinjaman sudah memiliki pengajuan pelunasan (${existingPelunasan.noPelunasanPinjaman}).`,
+        data: null,
+      };
+    }
+
+    {
       const [angsuran] = await db
         .select({
           angsuranPinjamanKe: max(angsuranTable.angsuranPinjamanKe),
@@ -129,20 +154,20 @@ export const insertPelunasan = async (
   values: z.infer<typeof createPelunasanPinjaman>
 ) => {
   try {
+    const session = await auth();
+
+    if (!session?.user.noAnggota) {
+      return { ok: false, message: LABEL.ERROR.NOT_LOGIN };
+    }
+
     const validateValues = createPelunasanPinjaman.safeParse(values);
 
     if (!validateValues.success) {
       return { ok: false, message: LABEL.ERROR.INVALID_FIELD };
     }
 
-    const {
-      pinjamanId,
-      jenisPelunasanPinjaman,
-      sudahDibayarkan,
-      angsuranKePelunasanPinjaman,
-      jumlahPelunasanPinjaman,
-      buktiPelunasan,
-    } = validateValues.data;
+    const { pinjamanId, jenisPelunasanPinjaman, buktiPelunasan } =
+      validateValues.data;
 
     const isValid = await validasiPelunasan({ pinjamanId });
 
@@ -152,6 +177,9 @@ export const insertPelunasan = async (
         message: isValid.message,
       };
     }
+
+    const { angsuranKe, totalBayar, pelunasan } = isValid.data;
+
     const newUUID = uuidv4();
     const nameStruk = `${jenisPelunasanPinjaman}/${newUUID}-pelunasan-pinjaman.jpg`;
 
@@ -177,9 +205,9 @@ export const insertPelunasan = async (
         noPelunasanPinjaman: newNoPelunasan,
         pinjamanId: pinjamanId,
         jenisPelunasanPinjaman: jenisPelunasanPinjaman,
-        angsuranKePelunasanPinjaman: angsuranKePelunasanPinjaman,
-        sudahDibayarkan: sudahDibayarkan.toString(),
-        jumlahPelunasanPinjaman: jumlahPelunasanPinjaman.toString(),
+        angsuranKePelunasanPinjaman: angsuranKe,
+        sudahDibayarkan: totalBayar.toString(),
+        jumlahPelunasanPinjaman: pelunasan.toString(),
         buktiPelunasan: struk.imageUrl,
       })
       .returning();
@@ -243,18 +271,31 @@ export const updatePelunasan = async (
       return { ok: false, message: LABEL.ERROR.INVALID_FIELD };
     }
 
-    const {
-      noPelunasanPinjaman,
-      pinjamanId,
-      angsuranKePelunasanPinjaman,
-      jumlahPelunasanPinjaman,
-      action,
-    } = validateValues.data;
+    const { noPelunasanPinjaman, pinjamanId, action } = validateValues.data;
 
-    const lastIdAngsuran = await getLastIdAngsuran();
+    const lastIdAngsuran =
+      action === "APPROVED" ? await getLastIdAngsuran() : null;
 
-    if (action === "APPROVED") {
-      await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      const [updatedPelunasan] = await tx
+        .update(pelunasanPinjamanTable)
+        .set({ statusPelunasanPinjaman: action })
+        .where(
+          and(
+            eq(
+              pelunasanPinjamanTable.noPelunasanPinjaman,
+              noPelunasanPinjaman
+            ),
+            eq(pelunasanPinjamanTable.statusPelunasanPinjaman, "PENDING")
+          )
+        )
+        .returning();
+
+      if (!updatedPelunasan) {
+        return null;
+      }
+
+      if (action === "APPROVED") {
         const [updatedPinjaman] = await tx
           .update(pinjamanTable)
           .set({ statusPinjaman: "COMPLETED" })
@@ -270,9 +311,10 @@ export const updatePelunasan = async (
         await tx.insert(angsuranTable).values({
           noAngsuran: generateIdAngsuran(lastIdAngsuran),
           pinjamanId: pinjamanId,
-          angsuranPinjamanKe: angsuranKePelunasanPinjaman + 1,
+          angsuranPinjamanKe:
+            updatedPelunasan.angsuranKePelunasanPinjaman + 1,
           angsuranPinjamanDari: angsuranDari,
-          jumlahAngsuran: jumlahPelunasanPinjaman.toString(),
+          jumlahAngsuran: updatedPelunasan.jumlahPelunasanPinjaman,
           statusAngsuran: "COMPLETED",
         });
 
@@ -280,21 +322,15 @@ export const updatePelunasan = async (
           .update(angsuranTable)
           .set({ statusAngsuran: "COMPLETED" })
           .where(eq(angsuranTable.pinjamanId, pinjamanId));
-      });
-    }
+      }
 
-    const [result] = await db
-      .update(pelunasanPinjamanTable)
-      .set({ statusPelunasanPinjaman: action })
-      .where(
-        eq(pelunasanPinjamanTable.noPelunasanPinjaman, noPelunasanPinjaman)
-      )
-      .returning();
+      return updatedPelunasan;
+    });
 
     if (!result) {
       return {
         ok: false,
-        message: "Update pelunasan pinjaman gagal",
+        message: "Pengajuan pelunasan tidak ditemukan atau sudah diproses",
       };
     }
 

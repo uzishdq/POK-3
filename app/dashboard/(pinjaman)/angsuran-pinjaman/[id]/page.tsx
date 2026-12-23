@@ -4,7 +4,10 @@ import { RenderError } from "@/components/ui/render-error";
 import { auth } from "@/lib/auth";
 import { LABEL } from "@/lib/constan";
 import { isPinjamanIdValid } from "@/lib/helper";
-import { getAngsuranById } from "@/lib/server/data/data-pinjaman";
+import {
+  getAngsuranById,
+  getPinjamanOwnerByNo,
+} from "@/lib/server/data/data-pinjaman";
 import React from "react";
 
 export default async function AngsuranPinjaman({
@@ -29,18 +32,17 @@ export default async function AngsuranPinjaman({
     );
   }
 
-  const angsuran = await getAngsuranById(id);
+  const [angsuran, owner] = await Promise.all([
+    getAngsuranById(id),
+    role === "USER" ? getPinjamanOwnerByNo(id) : Promise.resolve(null),
+  ]);
 
   if (!angsuran.ok || !angsuran.data) {
     return RenderError("Angsuran Pinjaman", LABEL.ERROR.DESCRIPTION);
   }
 
   if (role === "USER") {
-    const isUnauthorized = angsuran.data.some(
-      (trx) => trx.noAnggota === noAnggota
-    );
-
-    if (!isUnauthorized) {
+    if (!owner?.ok || owner.noAnggota !== noAnggota) {
       return RenderError("Angsuran Pinjaman", "Data Tidak ditemukan.");
     }
   }

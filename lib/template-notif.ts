@@ -410,6 +410,12 @@ KOPKAR YAG ${getCurrentYear()}`;
 export const templatePelunasanPinjamanPetugas = (
   props: ITemplatePelunasanPinjamanPetugas
 ) => {
+  const jenisPinjaman = props.pinjamanId.startsWith("PR")
+    ? "PRODUKTIF"
+    : props.pinjamanId.startsWith("PB")
+      ? "BARANG"
+      : "-";
+
   return `*Pemberitahuan Pelunasan Pinjaman Anggota*
 
 _Assalamualaikum_, 
@@ -419,7 +425,7 @@ Kami ingin memberitahukan bahwa permohonan Pelunasan Pinjaman anggota telah diaj
 
 Nama: ${props.nama}
 Unit Garapan: ${props.namaUnitkerja}
-Jenis Pinjaman: jenisPinjaman
+Jenis Pinjaman: ${jenisPinjaman}
 
 Pinjaman:
 - No Pinjaman: ${props.pinjamanId}
@@ -437,7 +443,7 @@ Status Pelunasan : *${props.statusPelunasanPinjaman}*
 Harap segera meninjau dan memproses permohonan ini sesuai dengan prosedur yang berlaku. Terimakasih
 
 Hormat kami,  
-KOPKAR YAG 2025`;
+KOPKAR YAG ${getCurrentYear()}`;
 };
 
 //NOTIFIKASI PENGUNDURAN ANGGOA

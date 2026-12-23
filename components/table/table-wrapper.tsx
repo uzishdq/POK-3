@@ -96,19 +96,19 @@ export default function TableWrapper<T>({
     },
   });
   return (
-    <Card className="xl:col-span-2" x-chunk="dashboard-01-chunk-4">
-      <CardHeader className="flex flex-row items-center">
-        <div className="grid gap-2">
-          <CardTitle className="text-2xl">{header}</CardTitle>
-          <CardDescription className="text-balance text-lg">
+    <Card className="min-w-0 xl:col-span-2" x-chunk="dashboard-01-chunk-4">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid gap-1.5 min-w-0">
+          <CardTitle className="text-xl sm:text-2xl">{header}</CardTitle>
+          <CardDescription className="text-balance text-sm sm:text-base">
             {description}.
           </CardDescription>
         </div>
         {children}
       </CardHeader>
       <CardContent>
-        <div className="w-full">
-          <div className="flex items-center py-4">
+        <div className="w-full min-w-0">
+          <div className="flex items-center gap-2 py-4">
             <Input
               placeholder={`Cari berdasarkan ${labelSearch}`}
               value={
@@ -117,11 +117,11 @@ export default function TableWrapper<T>({
               onChange={(event) =>
                 table.getColumn(searchBy)?.setFilterValue(event.target.value)
               }
-              className="max-w-sm"
+              className="w-full sm:max-w-sm"
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="ml-auto">
+                <Button variant="outline" className="ml-auto shrink-0">
                   <Settings2 className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -196,14 +196,14 @@ export default function TableWrapper<T>({
               </TableBody>
             </Table>
           </div>
-          <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center justify-between w-full">
-              <div className="flex-1 text-sm text-muted-foreground">
+          <div className="flex flex-col gap-4 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full lg:w-auto lg:gap-6">
+              <div className="text-sm text-muted-foreground">
                 Page {pagination.pageIndex + 1} of{" "}
                 {table.getPageCount().toLocaleString()}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">
+                <span className="text-sm text-muted-foreground whitespace-nowrap">
                   Data / Page:
                 </span>
                 <Select
@@ -227,16 +227,17 @@ export default function TableWrapper<T>({
                 </Select>
               </div>
             </div>
-            <div className="flex items-center justify-center gap-1 sm:gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
               <Button
                 variant="outline"
                 size="sm"
+                className="h-8 px-2"
                 onClick={() => table.setPageIndex(0)}
                 disabled={!table.getCanPreviousPage()}
               >
                 {"<<"}
               </Button>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center justify-center gap-1">
                 {Array.from({ length: table.getPageCount() }, (_, i) => i).map(
                   (pageIndex) => {
                     const pageNumber = pageIndex + 1;
@@ -261,7 +262,7 @@ export default function TableWrapper<T>({
                             variant="outline"
                             size="sm"
                             disabled
-                            className="w-9"
+                            className="h-8 min-w-8 px-2"
                           >
                             ...
                           </Button>
@@ -280,7 +281,7 @@ export default function TableWrapper<T>({
                         }
                         size="sm"
                         onClick={() => table.setPageIndex(pageIndex)}
-                        className="w-9"
+                        className="h-8 min-w-8 px-2"
                       >
                         {pageNumber}
                       </Button>
@@ -291,6 +292,7 @@ export default function TableWrapper<T>({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-8 px-2"
                 onClick={() => table.setPageIndex(table.getPageCount() - 1)}
                 disabled={!table.getCanNextPage()}
               >

@@ -16,6 +16,15 @@ type IExportExcell<T> = {
   buttonLabel?: string;
 };
 
+function getNestedValue(obj: unknown, path: string): unknown {
+  return path.split(".").reduce<unknown>((acc, key) => {
+    if (acc !== null && typeof acc === "object" && key in acc) {
+      return (acc as Record<string, unknown>)[key];
+    }
+    return undefined;
+  }, obj);
+}
+
 export default function ExportExcell<T>({
   data,
   columns,
@@ -51,12 +60,8 @@ export default function ExportExcell<T>({
     headerRow.alignment = { horizontal: "center" };
 
     // Data
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     data.forEach((item) => {
-      const rowValues = columns.map((col) => {
-        // Akses properti nested dengan `eval`
-        return eval(`item.${col.value}`);
-      });
+      const rowValues = columns.map((col) => getNestedValue(item, col.value));
       worksheet.addRow(rowValues);
     });
 

@@ -55,7 +55,10 @@ export const getLastIdPinjaman = async (jenis: JenisPinjamanType) => {
   return result ? result.id : null;
 };
 
-export const cekPelunasanPotongGaji = async (noPinjaman: string) => {
+export const cekPelunasanPotongGaji = async (
+  noPinjaman: string,
+  pendingAmount = 0,
+) => {
   const [pinjaman] = await db
     .select({
       noPinjaman: pinjamanTable.noPinjaman,
@@ -80,9 +83,15 @@ export const cekPelunasanPotongGaji = async (noPinjaman: string) => {
       total: sum(angsuranTable.jumlahAngsuran).as("total"),
     })
     .from(angsuranTable)
-    .where(eq(angsuranTable.pinjamanId, noPinjaman));
+    .where(
+      and(
+        eq(angsuranTable.pinjamanId, noPinjaman),
+        gt(angsuranTable.angsuranPinjamanKe, 0),
+      ),
+    );
 
-  const totalSudahBayarValue = Number(totalSudahBayar?.total ?? 0);
+  const totalSudahBayarValue =
+    Number(totalSudahBayar?.total ?? 0) + pendingAmount;
   const jumlahPinjaman = Number(pinjaman.ajuanPinjaman);
   const tenor = Number(pinjaman.waktuPengembalian);
 
@@ -346,7 +355,58 @@ export const getPinjaman = unstable_cache(
         .orderBy(desc(pinjamanTable.tanggalPinjaman));
 
       if (result.length > 0) {
-        return { ok: true, data: result as TPinjaman[] };
+        const pinjamanIds = result.map((p) => p.noPinjaman);
+        const angsuranRows = await db
+          .select({
+            pinjamanId: angsuranTable.pinjamanId,
+            maxKe: max(angsuranTable.angsuranPinjamanKe),
+            totalBayar: sum(angsuranTable.jumlahAngsuran).as("total_bayar"),
+          })
+          .from(angsuranTable)
+          .where(
+            and(
+              inArray(angsuranTable.pinjamanId, pinjamanIds),
+              gt(angsuranTable.angsuranPinjamanKe, 0),
+            ),
+          )
+          .groupBy(angsuranTable.pinjamanId);
+
+        const angsuranMap = new Map(
+          angsuranRows.map((a) => [
+            a.pinjamanId,
+            {
+              angsuranKe: Number(a.maxKe ?? 0),
+              totalBayar: Math.round(Number(a.totalBayar ?? 0)),
+            },
+          ]),
+        );
+
+        const enriched: TPinjaman[] = result.map((p) => {
+          const info = angsuranMap.get(p.noPinjaman);
+          const totalBayar = info?.totalBayar ?? 0;
+          const ajuan = Math.round(Number(p.ajuanPinjaman ?? 0));
+          const kewajiban = Math.round(
+            ajuan + Number(p.waktuPengembalian) * ajuan * 0.01,
+          );
+          const sisaBayar =
+            p.statusPinjaman === "COMPLETED" || p.statusPinjaman === "REJECTED"
+              ? 0
+              : Math.max(0, kewajiban - totalBayar);
+
+          return {
+            ...p,
+            namaAnggota: p.namaAnggota ?? "",
+            namaUnitKerja: p.namaUnitKerja ?? "",
+            noTelp: p.noTelp ?? "",
+            bank: p.bank ?? "",
+            rek: p.rek ?? "",
+            angsuranKe: info?.angsuranKe ?? 0,
+            totalBayar,
+            sisaBayar,
+          };
+        });
+
+        return { ok: true, data: enriched };
       } else {
         return { ok: true, data: [] as TPinjaman[] };
       }
@@ -357,6 +417,7 @@ export const getPinjaman = unstable_cache(
   },
   ["get-pinjaman"],
   {
+    revalidate: 60,
     tags: ["get-pinjaman"],
   },
 );
@@ -401,6 +462,26 @@ export const getPinjamanById = unstable_cache(
     tags: ["get-pinjaman-by-id"],
   },
 );
+
+export const getPinjamanOwnerByNo = async (noPinjaman: string) => {
+  try {
+    const validateValues = noPinjamanSchema.safeParse(noPinjaman);
+    if (!validateValues.success) {
+      return { ok: false, noAnggota: null };
+    }
+
+    const [row] = await db
+      .select({ noAnggota: pinjamanTable.noAnggota })
+      .from(pinjamanTable)
+      .where(eq(pinjamanTable.noPinjaman, noPinjaman))
+      .limit(1);
+
+    return { ok: true, noAnggota: row?.noAnggota ?? null };
+  } catch (error) {
+    console.error("error getPinjamanOwnerByNo:", error);
+    return { ok: false, noAnggota: null };
+  }
+};
 
 export const getAngsuranById = unstable_cache(
   async (id: string) => {

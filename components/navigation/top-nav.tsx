@@ -43,7 +43,7 @@ export default async function TopNav() {
   const userRole = session?.user.role;
 
   return (
-    <div className="sticky top-0 z-10 flex h-16 items-center justify-between border-b bg-background px-4 md:px-10">
+    <div className="sticky top-0 z-10 flex h-16 items-center justify-between gap-2 border-b bg-background px-3 sm:px-6 lg:px-10">
       <Sheet>
         <SheetTrigger asChild>
           <Button variant="outline" size="icon" className="shrink-0 md:hidden">
@@ -68,11 +68,19 @@ export default async function TopNav() {
           </nav>
         </SheetContent>
       </Sheet>
-      <div className="flex items-center gap-2">
-        <Image src={PICTURES.LOGO} width={60} height={60} alt="logo" />
-        <div className="grid gap-1 sm:text-base lg:grid-cols-2 lg:text-lg">
-          <p>Koperasi Karyawan</p>
-          <p>Yayasan Al Ghifari</p>
+      <div className="flex items-center gap-2 min-w-0">
+        <Image
+          src={PICTURES.LOGO}
+          width={52}
+          height={52}
+          alt="logo"
+          className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 object-contain"
+        />
+        <div className="grid gap-0.5 text-xs sm:text-sm lg:grid-cols-2 lg:gap-1 lg:text-base leading-tight min-w-0">
+          <p className="truncate font-medium">Koperasi Karyawan</p>
+          <p className="truncate text-muted-foreground lg:text-foreground lg:font-medium">
+            Yayasan Al Ghifari
+          </p>
         </div>
       </div>
       <div className="hidden items-center space-x-4 font-medium md:block">
@@ -223,8 +231,10 @@ export default async function TopNav() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="flex items-center gap-2">
-        <p className="hidden md:block">{session?.user?.name}</p>
+      <div className="flex items-center gap-2 shrink-0">
+        <p className="hidden lg:block max-w-[180px] truncate text-sm font-medium">
+          {session?.user?.name}
+        </p>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="secondary" size="icon" className="rounded-full">

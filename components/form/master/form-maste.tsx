@@ -246,7 +246,10 @@ function FormMaster({ values, jabatan, unitkerja }: MasterFormProps) {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Jabatan</FormLabel>
-                  <Select onValueChange={field.onChange}>
+                  <Select
+                    onValueChange={field.onChange}
+                    value={field.value ?? ""}
+                  >
                     <FormControl>
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Pilih Jabatan" />
@@ -277,7 +280,10 @@ function FormMaster({ values, jabatan, unitkerja }: MasterFormProps) {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Unit Kerja</FormLabel>
-                  <Select onValueChange={field.onChange}>
+                  <Select
+                    onValueChange={field.onChange}
+                    value={field.value ?? ""}
+                  >
                     <FormControl>
                       <SelectTrigger className="w-full">
                         <SelectValue placeholder="Pilih Unit Kerja" />

@@ -51,7 +51,7 @@ const tambahPinjamanSchema = (limit: number) =>
         .string({ required_error: "Tanggal wajib diisi" })
         .min(1, "Tanggal wajib diisi")
         .date("Format tanggal tidak valid"),
-      waktuPengembalian: validatedWaktuPinjaman(5, 36),
+      waktuPengembalian: validatedWaktuPinjaman(5, 48),
       jenisPinjaman: z.enum(enumPinjaman, {
         required_error: "tidak boleh kosong",
       }),

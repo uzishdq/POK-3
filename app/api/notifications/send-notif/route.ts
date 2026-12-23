@@ -1,21 +1,42 @@
-// app/api/send-pending-notifications/route.ts
+// app/api/notifications/send-notif/route.ts
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { db } from "@/lib/db";
-import { eq, and, isNotNull } from "drizzle-orm";
+import { eq, and, asc, isNotNull } from "drizzle-orm";
 import { notificationsTable } from "@/lib/db/schema";
-import { cekNotifWa, notifWa } from "@/lib/ruang-wa";
+import { tagsNotifikasiRevalidate } from "@/lib/constan";
+import { cekNotifWa, notifWa } from "@/lib/fonnte";
+
+export const dynamic = "force-dynamic";
+
+function isAuthorizedCron(request: NextRequest): boolean {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) return false;
+
+  const authHeader = request.headers.get("authorization");
+  if (!authHeader) return false;
+
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : authHeader;
+
+  const tokenBuf = Buffer.from(token);
+  const secretBuf = Buffer.from(cronSecret);
+  if (tokenBuf.length !== secretBuf.length) return false;
+
+  return crypto.timingSafeEqual(tokenBuf, secretBuf);
+}
 
 export async function GET(request: NextRequest) {
-  const auth = request.headers.get("authorization");
-
-  if (auth !== process.env.CRON_SECRET!) {
+  if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const isActive = await cekNotifWa();
 
   if (!isActive.ok) {
-    return NextResponse.json({ message: isActive.message }, { status: 400 });
+    return NextResponse.json({ message: isActive.message }, { status: 503 });
   }
 
   try {
@@ -28,6 +49,10 @@ export async function GET(request: NextRequest) {
           isNotNull(notificationsTable.noTelpNotification)
         )
       )
+      .orderBy(
+        asc(notificationsTable.tanggalNotification),
+        asc(notificationsTable.idNotification)
+      )
       .limit(10);
 
     if (pending.length === 0) {
@@ -37,11 +62,16 @@ export async function GET(request: NextRequest) {
     const results = [];
 
     for (const notif of pending) {
-      const phone = notif.noTelpNotification;
+      const normalizedPhone = notif.noTelpNotification?.replace(/[^\d]/g, "") ?? "";
       const message = notif.messageNotification;
 
-      // Validasi tambahan (format nomor)
-      if (!phone || !/^\d{10,15}$/.test(phone)) {
+      // Tandai FAILED agar nomor tidak valid tidak menyumbat antrean PENDING
+      if (!/^\d{10,15}$/.test(normalizedPhone)) {
+        await db
+          .update(notificationsTable)
+          .set({ statusNotification: "FAILED" })
+          .where(eq(notificationsTable.idNotification, notif.idNotification));
+
         results.push({
           id: notif.idNotification,
           status: "FAILED",
@@ -50,34 +80,49 @@ export async function GET(request: NextRequest) {
         continue;
       }
 
-      try {
-        const success = await notifWa({
-          noTelpNotification: phone,
+      const sendResult = await notifWa(
+        {
+          noTelpNotification: normalizedPhone,
           messageNotification: message,
-        });
+        },
+        { skipDeviceCheck: true }
+      );
 
-        if (success) {
-          await db
-            .update(notificationsTable)
-            .set({ statusNotification: "SENT" })
-            .where(eq(notificationsTable.idNotification, notif.idNotification));
+      if (sendResult.ok) {
+        await db
+          .update(notificationsTable)
+          .set({ statusNotification: "SENT" })
+          .where(eq(notificationsTable.idNotification, notif.idNotification));
 
-          results.push({ id: notif.idNotification, status: "SENT" });
-        } else {
-          results.push({
-            id: notif.idNotification,
-            status: "FAILED",
-            reason: "Failed to send via WA",
-          });
-        }
-      } catch (err) {
-        console.error(`Error sending to ${phone}:`, err);
+        results.push({ id: notif.idNotification, status: "SENT" });
+      } else if (!sendResult.retryable) {
+        await db
+          .update(notificationsTable)
+          .set({ statusNotification: "FAILED" })
+          .where(eq(notificationsTable.idNotification, notif.idNotification));
+
         results.push({
           id: notif.idNotification,
           status: "FAILED",
-          error: (err as Error).message,
+          reason: sendResult.reason ?? "Failed to send via WA",
         });
+      } else {
+        results.push({
+          id: notif.idNotification,
+          status: "PENDING",
+          reason: sendResult.reason ?? "Temporary gateway error",
+        });
+        break;
       }
+    }
+
+    const hasStatusUpdate = results.some(
+      (r) => r.status === "SENT" || r.status === "FAILED"
+    );
+    if (hasStatusUpdate) {
+      Array.from(new Set(tagsNotifikasiRevalidate)).forEach((tag) =>
+        revalidateTag(tag)
+      );
     }
 
     return NextResponse.json({

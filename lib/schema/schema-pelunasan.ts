@@ -33,7 +33,7 @@ export const createPelunasanPinjaman = z.object({
     required_error: "tidak boleh kosong",
   }),
   buktiPelunasan: inputFilePic,
-  angsuranKePelunasanPinjaman: validatedWaktuPinjaman(0, 36),
+  angsuranKePelunasanPinjaman: validatedWaktuPinjaman(0, 48),
   sudahDibayarkan: validatedJumlah(0, 100000000),
   jumlahPelunasanPinjaman: validatedJumlah(50000, 100000000),
 });
@@ -41,7 +41,7 @@ export const createPelunasanPinjaman = z.object({
 export const UpdatePelunasanPinjamanSchema = z.object({
   noPelunasanPinjaman: noPelunasanPinjamanSchema,
   pinjamanId: noPinjamanSchema,
-  angsuranKePelunasanPinjaman: validatedWaktuPinjaman(0, 36),
+  angsuranKePelunasanPinjaman: validatedWaktuPinjaman(0, 48),
   jumlahPelunasanPinjaman: validatedJumlah(50000, 100000000),
   action: z.enum(enumStatusPelunasanPinjaman, {
     required_error: "tidak boleh kosong",

@@ -53,7 +53,7 @@ export const updateAnggota = async (
         .where(eq(anggotaTable.noAnggota, noAnggota))
         .returning();
 
-      if (!updateAnggota) throw new Error("Anggota tidak ditemukan");
+      if (updateAnggota.length === 0) throw new Error("Anggota tidak ditemukan");
 
       const userUpdateFields =
         statusAnggota === "NOTACTIVE"
@@ -63,6 +63,7 @@ export const updateAnggota = async (
             }
           : {
               role: role as RoleType,
+              statusUser: "APPROVED" as StatusUserType,
             };
 
       const updateUser = await tx
@@ -71,7 +72,7 @@ export const updateAnggota = async (
         .where(eq(userTable.idUser, idUser))
         .returning();
 
-      if (!updateUser) throw new Error("User tidak ditemukan");
+      if (updateUser.length === 0) throw new Error("User tidak ditemukan");
 
       return updateAnggota;
     });

@@ -1,6 +1,7 @@
 "use server";
 
 import * as z from "zod";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { LABEL } from "@/lib/constan";
 import {
@@ -14,6 +15,62 @@ import { db } from "@/lib/db";
 import { anggotaTable, masterTable, userTable } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
+
+const RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
+
+function getResetSecret(): string | null {
+  return process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || null;
+}
+
+function createResetToken(username: string): string {
+  const secret = getResetSecret();
+  if (!secret) {
+    throw new Error("Missing auth secret for reset password token");
+  }
+  const payload = Buffer.from(
+    JSON.stringify({ username, exp: Date.now() + RESET_TOKEN_TTL_MS })
+  ).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", secret)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function verifyResetToken(token: string | undefined, username: string): boolean {
+  const secret = getResetSecret();
+  if (!secret || !token) return false;
+
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+
+  const [payload, signature] = parts;
+  if (!payload || !signature) return false;
+
+  const expectedSignature = crypto
+    .createHmac("sha256", secret)
+    .update(payload)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSignature);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    ) as { username?: unknown; exp?: unknown };
+    return (
+      parsed.username === username &&
+      typeof parsed.exp === "number" &&
+      Date.now() <= parsed.exp
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const validasiResetPassword = async (
   values: z.infer<typeof ValidasiResetPasswordSchema>
@@ -46,9 +103,12 @@ export const validasiResetPassword = async (
         message: "no.ktp / nip tidak sesuai dengan username",
       };
     } else {
+      const resetToken = createResetToken(username);
       return {
         ok: true,
         message: "verifikasi berhasil, silahkan ganti password",
+        resetToken,
+        username,
       };
     }
   } catch (error) {
@@ -61,7 +121,8 @@ export const validasiResetPassword = async (
 };
 
 export const ResetForgetPassword = async (
-  values: z.infer<typeof ResetPasswordSchema>
+  values: z.infer<typeof ResetPasswordSchema>,
+  resetToken?: string
 ) => {
   try {
     const validateValues = ResetPasswordSchema.safeParse(values);
@@ -71,6 +132,14 @@ export const ResetForgetPassword = async (
     }
 
     const { username, password } = validateValues.data;
+
+    if (!verifyResetToken(resetToken, username)) {
+      return {
+        ok: false,
+        message:
+          "Sesi verifikasi reset password tidak valid atau kedaluwarsa. Silakan ulangi verifikasi.",
+      };
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 

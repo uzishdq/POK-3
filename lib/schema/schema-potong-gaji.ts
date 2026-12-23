@@ -27,7 +27,7 @@ export const InputPotongGajiSchema = z.object({
 export const RowValidationSchema = z.object({
   noAnggota: noAnggotaSchema,
   namaAnggota: validatedStringSchema(1, 100),
-  namaUnitKerja: validatedStringSchema(5, 50),
+  namaUnitKerja: validatedStringSchema(1, 50),
   simpananWajib: validatedJumlah(),
   simpananSukamana: validatedJumlah(),
   simpananLebaran: validatedJumlah(),

@@ -263,7 +263,27 @@ export function formatTglPrefixId(prefix?: string) {
   return prefix ? `%${counter}-${tanggal}%` : `%${tanggal}%`;
 }
 
-const counterMapSimpanan: Partial<Record<JenisSimpananType, number>> = {};
+function getFormattedTodayCode(): string {
+  const now = new Date();
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
+    .getFullYear()
+    .toString()
+    .slice(-2)}`;
+}
+
+function getNextSequenceNumber(
+  lastId: string | null,
+  dateIndex: number,
+  seqIndex: number,
+  todayCode: string,
+): number {
+  if (!lastId) return 1;
+  const parts = lastId.split("-");
+  if (parts[dateIndex] !== todayCode) return 1;
+  const lastNumber = parseInt(parts[seqIndex], 10);
+  return isNaN(lastNumber) ? 1 : lastNumber + 1;
+}
 
 export function generateIdSimpanan(
   lastId: string | null,
@@ -278,34 +298,12 @@ export function generateIdSimpanan(
   };
 
   const kode = kodeMap[jenis];
-
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
-
-  // HANYA inisialisasi jika belum pernah
-  if (counterMapSimpanan[jenis] === undefined) {
-    if (lastId) {
-      const parts = lastId.split("-");
-      const lastNumber = parseInt(parts[3], 10);
-      counterMapSimpanan[jenis] = isNaN(lastNumber) ? 1 : lastNumber + 1;
-    } else {
-      counterMapSimpanan[jenis] = 1;
-    }
-  } else {
-    counterMapSimpanan[jenis]! += 1;
-  }
-
-  const nomorUrut = counterMapSimpanan[jenis]!.toString().padStart(3, "0");
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 2, 3, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
   return `S-${kode}-${tanggal}-${nomorUrut}`;
 }
-
-let counterMapPengambilanSimpanan: Partial<Record<JenisSimpananType, number>> =
-  {};
 
 export function generateIdPengambilanSimpanan(
   lastId: string | null,
@@ -320,33 +318,9 @@ export function generateIdPengambilanSimpanan(
   };
 
   const kode = kodeMap[jenis];
-
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
-
-  // HANYA inisialisasi jika belum pernah
-  if (counterMapPengambilanSimpanan[jenis] === undefined) {
-    if (lastId) {
-      const parts = lastId.split("-");
-      const lastNumber = parseInt(parts[3], 10);
-      counterMapPengambilanSimpanan[jenis] = isNaN(lastNumber)
-        ? 1
-        : lastNumber + 1;
-    } else {
-      counterMapPengambilanSimpanan[jenis] = 1;
-    }
-  } else {
-    counterMapPengambilanSimpanan[jenis]! += 1;
-  }
-
-  const nomorUrut = counterMapPengambilanSimpanan[jenis]!.toString().padStart(
-    3,
-    "0",
-  );
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 2, 3, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
   return `PS-${kode}-${tanggal}-${nomorUrut}`;
 }
@@ -361,84 +335,28 @@ export function generateIdPinjaman(
   };
 
   const kode = kodeMap[jenis];
-
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
-
-  let nextNumber = 1;
-
-  if (lastId) {
-    const parts = lastId.split("-");
-    const lastNumber = parseInt(parts[2], 10);
-    if (!isNaN(lastNumber)) {
-      nextNumber = lastNumber + 1;
-    }
-  }
-
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 1, 2, tanggal);
   const nomorUrut = nextNumber.toString().padStart(3, "0");
 
   return `${kode}-${tanggal}-${nomorUrut}`;
 }
 
-let counterMapAngsuran: number = 0;
-
 export function generateIdAngsuran(lastId: string | null): string {
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 1, 2, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
-  if (lastId) {
-    const parts = lastId.split("-");
-    const lastNumber = parseInt(parts[2], 10);
-    if (!isNaN(lastNumber)) {
-      counterMapAngsuran = lastNumber + 1;
-    } else {
-      counterMapAngsuran = 1;
-    }
-  } else {
-    counterMapAngsuran += 1;
-  }
-
-  const nomorUrut = counterMapAngsuran.toString().padStart(3, "0");
   return `AP-${tanggal}-${nomorUrut}`;
 }
 
-let counterMapAsuransi: number = 0;
-
 export function generateIdAsuransi(lastId: string | null): string {
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 1, 2, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
-  if (lastId) {
-    const parts = lastId.split("-");
-    const lastNumber = parseInt(parts[2], 10);
-    if (!isNaN(lastNumber)) {
-      counterMapAsuransi = lastNumber + 1;
-    } else {
-      counterMapAsuransi = 1;
-    }
-  } else {
-    counterMapAsuransi += 1;
-  }
-
-  const nomorUrut = counterMapAsuransi.toString().padStart(3, "0");
   return `AS-${tanggal}-${nomorUrut}`;
 }
-
-const counterMapPelunasanPinjaman: Partial<
-  Record<JenisPelunasanPinjamanType, number>
-> = {};
 
 export function generateIdPelunasanPinjaman(
   lastId: string | null,
@@ -450,60 +368,18 @@ export function generateIdPelunasanPinjaman(
   };
 
   const kode = kodeMap[jenis];
-
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
-
-  // HANYA inisialisasi jika belum pernah
-  if (counterMapPelunasanPinjaman[jenis] === undefined) {
-    if (lastId) {
-      const parts = lastId.split("-");
-      const lastNumber = parseInt(parts[3], 10);
-      counterMapPelunasanPinjaman[jenis] = isNaN(lastNumber)
-        ? 1
-        : lastNumber + 1;
-    } else {
-      counterMapPelunasanPinjaman[jenis] = 1;
-    }
-  } else {
-    counterMapPelunasanPinjaman[jenis]! += 1;
-  }
-
-  const nomorUrut = counterMapPelunasanPinjaman[jenis]!.toString().padStart(
-    3,
-    "0",
-  );
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 2, 3, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
   return `PP-${kode}-${tanggal}-${nomorUrut}`;
 }
 
-let counterMapUndurDiri: number = 0;
-
 export function generateIdUndurDiri(lastId: string | null): string {
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const tanggal = `${pad(now.getDate())}${pad(now.getMonth() + 1)}${now
-    .getFullYear()
-    .toString()
-    .slice(-2)}`;
+  const tanggal = getFormattedTodayCode();
+  const nextNumber = getNextSequenceNumber(lastId, 1, 2, tanggal);
+  const nomorUrut = nextNumber.toString().padStart(3, "0");
 
-  if (lastId) {
-    const parts = lastId.split("-");
-    const lastNumber = parseInt(parts[2], 10);
-    if (!isNaN(lastNumber)) {
-      counterMapUndurDiri = lastNumber + 1;
-    } else {
-      counterMapUndurDiri = 1;
-    }
-  } else {
-    counterMapUndurDiri += 1;
-  }
-
-  const nomorUrut = counterMapUndurDiri.toString().padStart(3, "0");
   return `PD-${tanggal}-${nomorUrut}`;
 }
 
@@ -727,6 +603,10 @@ export function isPengunduranValid(id: string) {
 }
 
 export function toTerbilang(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  const intVal = Math.trunc(Math.abs(n));
+  if (intVal === 0) return "nol rupiah";
+
   const satuan = [
     "",
     "satu",
@@ -742,43 +622,45 @@ export function toTerbilang(n: number): string {
     "sebelas",
   ];
 
-  const terbilang = (n: number): string => {
-    if (n < 12) {
-      return satuan[n];
-    } else if (n < 20) {
-      return terbilang(n - 10) + " belas";
-    } else if (n < 100) {
-      return terbilang(Math.floor(n / 10)) + " puluh " + terbilang(n % 10);
-    } else if (n < 200) {
-      return "seratus " + terbilang(n - 100);
-    } else if (n < 1000) {
-      return terbilang(Math.floor(n / 100)) + " ratus " + terbilang(n % 100);
-    } else if (n < 2000) {
-      return "seribu " + terbilang(n - 1000);
-    } else if (n < 1000000) {
-      return terbilang(Math.floor(n / 1000)) + " ribu " + terbilang(n % 1000);
-    } else if (n < 1000000000) {
+  const terbilang = (num: number): string => {
+    if (num < 12) {
+      return satuan[num];
+    } else if (num < 20) {
+      return terbilang(num - 10) + " belas";
+    } else if (num < 100) {
+      return terbilang(Math.floor(num / 10)) + " puluh " + terbilang(num % 10);
+    } else if (num < 200) {
+      return "seratus " + terbilang(num - 100);
+    } else if (num < 1000) {
+      return terbilang(Math.floor(num / 100)) + " ratus " + terbilang(num % 100);
+    } else if (num < 2000) {
+      return "seribu " + terbilang(num - 1000);
+    } else if (num < 1000000) {
+      return terbilang(Math.floor(num / 1000)) + " ribu " + terbilang(num % 1000);
+    } else if (num < 1000000000) {
       return (
-        terbilang(Math.floor(n / 1000000)) + " juta " + terbilang(n % 1000000)
+        terbilang(Math.floor(num / 1000000)) + " juta " + terbilang(num % 1000000)
       );
-    } else if (n < 1000000000000) {
+    } else if (num < 1000000000000) {
       return (
-        terbilang(Math.floor(n / 1000000000)) +
+        terbilang(Math.floor(num / 1000000000)) +
         " milyar " +
-        terbilang(n % 1000000000)
+        terbilang(num % 1000000000)
       );
-    } else if (n < 1000000000000000) {
+    } else if (num < 1000000000000000) {
       return (
-        terbilang(Math.floor(n / 1000000000000)) +
+        terbilang(Math.floor(num / 1000000000000)) +
         " triliun " +
-        terbilang(n % 1000000000000)
+        terbilang(num % 1000000000000)
       );
     } else {
       return "";
     }
   };
 
-  return terbilang(n) + " rupiah";
+  const prefix = n < 0 ? "minus " : "";
+  const words = terbilang(intVal).replace(/\s+/g, " ").trim();
+  return `${prefix}${words} rupiah`;
 }
 
 export function chunkArray<T>(array: T[], size: number): T[][] {
@@ -991,6 +873,10 @@ export function transformPembagianSimpanan({
       const jumlah = Number(p.jumlahPengambilanSimpanan) || 0;
 
       bulanMap.set(bulan, (bulanMap.get(bulan) || 0) - jumlah);
+
+      if (!bulanTanggalMap.has(bulan)) {
+        bulanTanggalMap.set(bulan, p.tanggalPengambilanSimpanan);
+      }
     }
 
     for (const bulan of bulanRange) {
@@ -999,7 +885,8 @@ export function transformPembagianSimpanan({
       if (total !== 0) {
         detailPembagianSimpanan.push({
           pendaftarId: idPendaftar,
-          tanggalDetailPembagian: bulanTanggalMap.get(bulan) || bulan,
+          tanggalDetailPembagian:
+            bulanTanggalMap.get(bulan) || setting.startDate,
           jumlahDetailPembagian: total.toString(), // jika DB minta string
         });
       }

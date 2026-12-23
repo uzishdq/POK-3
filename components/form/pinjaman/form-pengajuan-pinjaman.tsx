@@ -66,6 +66,10 @@ export default function FormPengajuanPinjaman({
   });
 
   const pilihanPinjaman = form.watch("jenisPinjaman");
+  const watchedAjuanPinjaman = form.watch("ajuanPinjaman");
+  const watchedWaktuPengembalian = form.watch("waktuPengembalian");
+  const watchedJumlahPenghasilan = form.watch("jumlahPenghasilan");
+
   React.useEffect(() => {
     let newMaxLimit = 0;
     switch (pilihanPinjaman) {
@@ -80,6 +84,16 @@ export default function FormPengajuanPinjaman({
     }
     setMaxAjuanPinjaman(newMaxLimit);
   }, [pilihanPinjaman, maxLimit]);
+
+  React.useEffect(() => {
+    setIsValid(false);
+    setBiayaPinjaman(null);
+  }, [
+    pilihanPinjaman,
+    watchedAjuanPinjaman,
+    watchedWaktuPengembalian,
+    watchedJumlahPenghasilan,
+  ]);
 
   const onValidate = (values: z.infer<typeof PengajuanPinjamanSchemaForm>) => {
     startTranssition(() => {
@@ -160,7 +174,10 @@ export default function FormPengajuanPinjaman({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Jenis Pinjaman</FormLabel>
-                    <Select onValueChange={field.onChange}>
+                    <Select
+                      onValueChange={field.onChange}
+                      value={field.value ?? ""}
+                    >
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Pilih Jenis Pinjaman" />

@@ -35,9 +35,11 @@ import {
 } from "@/lib/constan";
 import {
   getLastIdPengambilanSimpanan,
+  getMaxPengambilanSimpanan,
   getPembagianSimpananBerjangka,
   verifPengambilanSimpananBerjangka,
 } from "../data/data-simpanan";
+import { getLastPinjamanById } from "../data/data-pinjaman";
 import { chunkArray, generateIdPengambilanSimpanan } from "@/lib/helper";
 import {
   notifPembagianSimpanan,
@@ -153,6 +155,8 @@ export const updateSettingSimpananBerjangka = async (
         tanggalTutupSimpanan: validateValues.data.tanggalTutupSimpanan,
         tanggalAwalSimpanan: validateValues.data.tanggalAwalSimpanan,
         tanggalAkhirSimpanan: validateValues.data.tanggalAkhirSimpanan,
+        statusPendaftaranSimpanan:
+          validateValues.data.statusPendaftaranSimpanan,
       })
       .where(
         eq(
@@ -448,13 +452,54 @@ export const updatePendaftaranSimpanan = async (
       return { ok: false, message: "Invalid field!" };
     }
 
-    const [result] = await db
-      .update(pendaftaranSimpananTable)
-      .set({ jumlahPilihan: validateValues.data.jumlahPilihan.toString() })
+    const [existing] = await db
+      .select({
+        idPendaftar: pendaftaranSimpananTable.idPendaftar,
+        noAnggota: pendaftaranSimpananTable.noAnggota,
+        statusPendaftaranSimpanan:
+          settingPendaftaranSimpananTable.statusPendaftaranSimpanan,
+      })
+      .from(pendaftaranSimpananTable)
+      .innerJoin(
+        settingPendaftaranSimpananTable,
+        eq(
+          pendaftaranSimpananTable.settingPendaftaranId,
+          settingPendaftaranSimpananTable.idSettingPendaftaran,
+        ),
+      )
       .where(
         eq(
           pendaftaranSimpananTable.idPendaftar,
           validateValues.data.idPendaftar,
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      return { ok: false, message: "Data pendaftaran tidak ditemukan" };
+    }
+
+    if (existing.noAnggota !== session.user.noAnggota) {
+      return { ok: false, message: LABEL.ERROR.UNAUTHORIZED };
+    }
+
+    if (existing.statusPendaftaranSimpanan !== "OPEN") {
+      return {
+        ok: false,
+        message: "Periode pendaftaran simpanan sudah ditutup",
+      };
+    }
+
+    const [result] = await db
+      .update(pendaftaranSimpananTable)
+      .set({ jumlahPilihan: validateValues.data.jumlahPilihan.toString() })
+      .where(
+        and(
+          eq(
+            pendaftaranSimpananTable.idPendaftar,
+            validateValues.data.idPendaftar,
+          ),
+          eq(pendaftaranSimpananTable.noAnggota, session.user.noAnggota),
         ),
       )
       .returning();
@@ -491,8 +536,8 @@ export const updatePendaftaranSimpanan = async (
 };
 
 export const insertPengambilanSimpanan = async (
-  limit: number,
-  type: string,
+  _limit: number,
+  _type: string,
   values: unknown,
 ) => {
   try {
@@ -505,15 +550,16 @@ export const insertPengambilanSimpanan = async (
       };
     }
 
-    // Validasi input
-    const schema = PengambilanSimpananSchema(limit, type);
-    const parsed = schema.safeParse(values);
-    if (!parsed.success) {
+    // Validasi bentuk input awal sebelum menghitung limit resmi di server
+    const baseParsed = PengambilanSimpananSchema(
+      Number.MAX_SAFE_INTEGER,
+      "simpanan",
+    ).safeParse(values);
+    if (!baseParsed.success) {
       return { ok: false, message: LABEL.ERROR.INVALID_FIELD };
     }
 
-    const { noAnggota, jenisPengambilanSimpanan, jumlahPengambilanSimpanan } =
-      parsed.data;
+    const { noAnggota, jenisPengambilanSimpanan } = baseParsed.data;
 
     // Cegah manipulasi noAnggota
     if (session.user.noAnggota !== noAnggota) {
@@ -523,10 +569,14 @@ export const insertPengambilanSimpanan = async (
       };
     }
 
-    const verif = await verifPengambilanSimpananBerjangka(
-      noAnggota,
-      jenisPengambilanSimpanan,
-    );
+    const [maxSimpanan, verif] = await Promise.all([
+      getMaxPengambilanSimpanan(noAnggota),
+      verifPengambilanSimpananBerjangka(noAnggota, jenisPengambilanSimpanan),
+    ]);
+
+    if (!maxSimpanan.ok || !maxSimpanan.data) {
+      return { ok: false, message: LABEL.ERROR.SERVER };
+    }
 
     if (!verif.ok) {
       return {
@@ -534,6 +584,52 @@ export const insertPengambilanSimpanan = async (
         message: verif.message || "Verifikasi pengambilan simpanan gagal.",
       };
     }
+
+    const serverType = jenisPengambilanSimpanan.toLowerCase();
+    let serverLimit = 0;
+
+    if (jenisPengambilanSimpanan === "SUKAMANA") {
+      const lastProduktif = await getLastPinjamanById(
+        noAnggota,
+        "PRODUKTIF",
+        "APPROVED",
+      );
+
+      if (lastProduktif.status === "ERROR") {
+        return { ok: false, message: LABEL.ERROR.SERVER };
+      }
+
+      if (lastProduktif.status === "PENDING") {
+        serverLimit = 0;
+      } else if (lastProduktif.status === "BELUM_LUNAS") {
+        serverLimit = Math.floor((maxSimpanan.data.sukamana || 0) * 0.15);
+      } else if (lastProduktif.status === "SUDAH_LUNAS_SEBAGIAN") {
+        serverLimit = Math.floor((maxSimpanan.data.sukamana || 0) * 0.75);
+      } else {
+        serverLimit = maxSimpanan.data.sukamana || 0;
+      }
+    } else if (jenisPengambilanSimpanan === "LEBARAN") {
+      serverLimit = maxSimpanan.data.lebaran || 0;
+    } else if (jenisPengambilanSimpanan === "QURBAN") {
+      serverLimit = maxSimpanan.data.qurban || 0;
+    } else if (jenisPengambilanSimpanan === "UBAR") {
+      serverLimit = maxSimpanan.data.ubar || 0;
+    }
+
+    const parsed = PengambilanSimpananSchema(
+      serverLimit,
+      serverType,
+    ).safeParse(values);
+
+    if (!parsed.success) {
+      const firstError = parsed.error.issues[0]?.message;
+      return {
+        ok: false,
+        message: firstError || LABEL.ERROR.INVALID_FIELD,
+      };
+    }
+
+    const { jumlahPengambilanSimpanan } = parsed.data;
 
     const lastId = await getLastIdPengambilanSimpanan();
     const id = lastId[jenisPengambilanSimpanan]?.id || null;
@@ -690,7 +786,7 @@ export const pembagianSimpanan = async (
     if (!detailDataSimpanan.ok || !detailDataSimpanan.data) {
       return {
         ok: false,
-        message: "pembagian pinjaman gagal",
+        message: detailDataSimpanan.message || "pembagian simpanan gagal",
       };
     }
 
@@ -704,12 +800,19 @@ export const pembagianSimpanan = async (
           updatedAt: new Date().toISOString(),
         })
         .where(
-          eq(
-            settingPendaftaranSimpananTable.idSettingPendaftaran,
-            validateValues.data.id,
+          and(
+            eq(
+              settingPendaftaranSimpananTable.idSettingPendaftaran,
+              validateValues.data.id,
+            ),
+            eq(settingPendaftaranSimpananTable.statusPendaftaranSimpanan, "OPEN"),
           ),
         )
         .returning();
+
+      if (!update) {
+        return null;
+      }
 
       // Insert detail pembagian simpanan (jika ada)
       if (detailDataSimpanan.data.detailPembagianSimpanan.length > 0) {
@@ -743,7 +846,7 @@ export const pembagianSimpanan = async (
     if (!result) {
       return {
         ok: false,
-        message: "pembagian pinjaman gagal",
+        message: "pembagian simpanan gagal atau sudah pernah dilakukan",
       };
     } else {
       await notifPembagianSimpanan({
@@ -766,7 +869,7 @@ export const pembagianSimpanan = async (
 
       return {
         ok: true,
-        message: "pembagian pinjaman berhasil",
+        message: "pembagian simpanan berhasil",
       };
     }
   } catch (error) {

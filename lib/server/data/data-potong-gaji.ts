@@ -31,7 +31,7 @@ const getAnggotaPotonganGaji = async () => {
       .from(anggotaTable)
       .leftJoin(
         unitKerjaTable,
-        eq(anggotaTable.unitKerjaId, unitKerjaTable.noUnitKerja)
+        eq(anggotaTable.unitKerjaId, unitKerjaTable.noUnitKerja),
       )
       .where(eq(anggotaTable.statusAnggota, "ACTIVE"))
       .orderBy(asc(anggotaTable.noAnggota));
@@ -44,7 +44,7 @@ const getAnggotaPotonganGaji = async () => {
 };
 
 const getSimpananBerjankaPotonganGaji = async (
-  jenis: JenisPendaftaranSimpananType
+  jenis: JenisPendaftaranSimpananType,
 ) => {
   try {
     const [pendaftaran] = await db
@@ -62,8 +62,8 @@ const getSimpananBerjankaPotonganGaji = async (
       .where(
         and(
           eq(settingPendaftaranSimpananTable.jenisPendaftaranSimpanan, jenis),
-          eq(settingPendaftaranSimpananTable.statusPendaftaranSimpanan, "OPEN")
-        )
+          eq(settingPendaftaranSimpananTable.statusPendaftaranSimpanan, "OPEN"),
+        ),
       )
       .orderBy(desc(settingPendaftaranSimpananTable.createdAt))
       .limit(1);
@@ -72,7 +72,7 @@ const getSimpananBerjankaPotonganGaji = async (
       !pendaftaran ||
       !isRangeDate(
         pendaftaran.tanggalAwalSimpanan,
-        pendaftaran.tanggalAkhirSimpanan
+        pendaftaran.tanggalAkhirSimpanan,
       )
     ) {
       return null;
@@ -89,14 +89,14 @@ const getSimpananBerjankaPotonganGaji = async (
         settingPendaftaranSimpananTable,
         eq(
           pendaftaranSimpananTable.settingPendaftaranId,
-          pendaftaran.idSettingPendaftaran
-        )
+          pendaftaran.idSettingPendaftaran,
+        ),
       )
       .where(
         eq(
           pendaftaranSimpananTable.settingPendaftaranId,
-          pendaftaran.idSettingPendaftaran
-        )
+          pendaftaran.idSettingPendaftaran,
+        ),
       );
 
     if (result.length > 0) {
@@ -116,7 +116,7 @@ const getPinjamanPotonganGaji = async (jenis: JenisPinjamanType) => {
       .select({
         noPinjaman: angsuranTable.pinjamanId,
         maxAngsuranKe: max(angsuranTable.angsuranPinjamanKe).as(
-          "maxAngsuranKe"
+          "maxAngsuranKe",
         ),
       })
       .from(angsuranTable)
@@ -135,20 +135,20 @@ const getPinjamanPotonganGaji = async (jenis: JenisPinjamanType) => {
       .from(pinjamanTable)
       .innerJoin(
         angsuranTable,
-        eq(pinjamanTable.noPinjaman, angsuranTable.pinjamanId)
+        eq(pinjamanTable.noPinjaman, angsuranTable.pinjamanId),
       )
       .innerJoin(
         latestAngsuran,
         and(
           eq(angsuranTable.pinjamanId, latestAngsuran.noPinjaman),
-          eq(angsuranTable.angsuranPinjamanKe, latestAngsuran.maxAngsuranKe)
-        )
+          eq(angsuranTable.angsuranPinjamanKe, latestAngsuran.maxAngsuranKe),
+        ),
       )
       .where(
         and(
           eq(pinjamanTable.jenisPinjman, jenis),
-          eq(pinjamanTable.statusPinjaman, "APPROVED")
-        )
+          eq(pinjamanTable.statusPinjaman, "APPROVED"),
+        ),
       );
 
     if (result.length > 0) {
@@ -187,7 +187,7 @@ export const getPotongGaji = unstable_cache(
         simpananQurban,
         simpananUbar,
         pinjamanProduktif,
-        pinjamanBarang
+        pinjamanBarang,
       );
       return { ok: true, data: hasilPotonganGaji as TPotongGaji[] };
     } catch (error) {
@@ -198,7 +198,7 @@ export const getPotongGaji = unstable_cache(
   ["get-potong-gaji"],
   {
     tags: ["get-potong-gaji"],
-  }
+  },
 );
 
 export const getHistoryPotongGaji = unstable_cache(
@@ -229,15 +229,15 @@ export const getHistoryPotongGaji = unstable_cache(
         .from(potongGajiTable)
         .innerJoin(
           anggotaTable,
-          eq(potongGajiTable.noAnggota, anggotaTable.noAnggota)
+          eq(potongGajiTable.noAnggota, anggotaTable.noAnggota),
         )
         .innerJoin(
           unitKerjaTable,
-          eq(anggotaTable.unitKerjaId, unitKerjaTable.noUnitKerja)
+          eq(anggotaTable.unitKerjaId, unitKerjaTable.noUnitKerja),
         )
         .orderBy(
           desc(potongGajiTable.tanggalPotongGaji),
-          asc(potongGajiTable.noAnggota)
+          asc(potongGajiTable.noAnggota),
         );
 
       if (result.length > 0) {
@@ -253,5 +253,5 @@ export const getHistoryPotongGaji = unstable_cache(
   ["get-history-potong-gaji"],
   {
     tags: ["get-history-potong-gaji"],
-  }
+  },
 );

@@ -57,6 +57,9 @@ export type TPinjaman = {
   strukGaji: string;
   jumlahPenghasilan: string;
   statusPinjaman: StatusPinjamanType;
+  angsuranKe?: number;
+  totalBayar?: number;
+  sisaBayar?: number;
 };
 
 export type TChartPinjaman = {

@@ -32,10 +32,14 @@ import {
   templatePengunduranDiriPetugas,
 } from "@/lib/template-notif";
 import { TSettingSimpanan } from "@/lib/types/setting-simpanan";
-import { LABEL, tagsNotifikasiRevalidate } from "@/lib/constan";
-import { BulkNotifFormSchema } from "@/lib/schema/schema-notifikasi";
+import { LABEL, ROUTES, tagsNotifikasiRevalidate } from "@/lib/constan";
+import {
+  BulkNotifFormSchema,
+  SingleNotifFormSchema,
+} from "@/lib/schema/schema-notifikasi";
 import { auth } from "@/lib/auth";
-import { revalidateTag } from "next/cache";
+import { cekNotifWa, notifWa } from "@/lib/fonnte";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { JenisSimpananType } from "@/lib/types/helper";
 
 export async function saveNotifications(notificationData: TNotifikasi[]) {
@@ -109,6 +113,108 @@ export const notifAnggotaAll = async (
   }
 };
 
+export const cekKoneksiWa = async () => {
+  try {
+    const session = await auth();
+
+    if (!session?.user.noAnggota || !session?.user.role) {
+      return {
+        ok: false,
+        message: LABEL.ERROR.NOT_LOGIN,
+      };
+    }
+
+    if (session.user.role === "USER") {
+      return {
+        ok: false,
+        message: LABEL.ERROR.UNAUTHORIZED,
+      };
+    }
+
+    const result = await cekNotifWa();
+    return {
+      ok: result.ok,
+      message: result.message,
+    };
+  } catch (error) {
+    console.error("error cek koneksi WA : ", error);
+    return {
+      ok: false,
+      message: LABEL.ERROR.SERVER,
+    };
+  }
+};
+
+export const kirimNotifTunggal = async (
+  values: z.infer<typeof SingleNotifFormSchema>,
+) => {
+  try {
+    const session = await auth();
+
+    if (!session?.user.id || !session?.user.role) {
+      return {
+        ok: false,
+        message: LABEL.ERROR.NOT_LOGIN,
+      };
+    }
+
+    if (session.user.role === "USER") {
+      return {
+        ok: false,
+        message: LABEL.ERROR.UNAUTHORIZED,
+      };
+    }
+
+    const parsed = SingleNotifFormSchema.safeParse(values);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message:
+          parsed.error.issues[0]?.message ?? LABEL.ERROR.INVALID_FIELD,
+      };
+    }
+
+    const digits = parsed.data.noTelp.replace(/[^\d]/g, "");
+    const normalizedPhone = digits.startsWith("0")
+      ? `62${digits.slice(1)}`
+      : digits;
+
+    const sendResult = await notifWa({
+      noTelpNotification: normalizedPhone,
+      messageNotification: parsed.data.message,
+    });
+
+    await db.insert(notificationsTable).values({
+      noTelpNotification: normalizedPhone,
+      messageNotification: parsed.data.message,
+      statusNotification: sendResult.ok ? "SENT" : "FAILED",
+    });
+
+    tagsNotifikasiRevalidate.forEach((tag) => revalidateTag(tag));
+    revalidatePath(ROUTES.AUTH.PETUGAS.NOTIFIKASI);
+
+    if (!sendResult.ok) {
+      return {
+        ok: false,
+        message: sendResult.reason
+          ? `Gagal kirim WA: ${sendResult.reason}`
+          : "Gagal mengirim pesan WhatsApp.",
+      };
+    }
+
+    return {
+      ok: true,
+      message: `Pesan WhatsApp berhasil dikirim ke ${normalizedPhone}`,
+    };
+  } catch (error) {
+    console.error("error kirimNotifTunggal : ", error);
+    return {
+      ok: false,
+      message: LABEL.ERROR.SERVER,
+    };
+  }
+};
+
 interface INotifPengumumanSimpanan {
   data: TSettingSimpanan;
 }
@@ -148,25 +254,27 @@ export async function notifPinjaman({ data }: INotifPinjaman) {
     getNumberNonUserRole(),
   ]);
 
-  if (!anggota || !anggota.noTelpAnggota) return;
+  if (!anggota) return;
 
   const notificationData: TNotifikasi[] = [];
 
   // === Notifikasi ke Anggota
-  notificationData.push({
-    noTelpNotification: anggota.noTelpAnggota,
-    messageNotification: templatePengajuanPinjaman({
-      nama: anggota.namaAnggota,
-      namaUnitkerja: anggota.namaUnitKerja,
-      noPinjaman: data.noPinjaman,
-      tujuanPinjaman: data.tujuanPinjaman,
-      tanggalPinjaman: data.tanggalPinjaman,
-      waktuPengembalian: data.waktuPengembalian,
-      jenisPinjman: data.jenisPinjman,
-      ajuanPinjaman: data.ajuanPinjaman,
-      statusPinjaman: data.statusPinjaman,
-    }),
-  });
+  if (anggota.noTelpAnggota) {
+    notificationData.push({
+      noTelpNotification: anggota.noTelpAnggota,
+      messageNotification: templatePengajuanPinjaman({
+        nama: anggota.namaAnggota,
+        namaUnitkerja: anggota.namaUnitKerja,
+        noPinjaman: data.noPinjaman,
+        tujuanPinjaman: data.tujuanPinjaman,
+        tanggalPinjaman: data.tanggalPinjaman,
+        waktuPengembalian: data.waktuPengembalian,
+        jenisPinjman: data.jenisPinjman,
+        ajuanPinjaman: data.ajuanPinjaman,
+        statusPinjaman: data.statusPinjaman,
+      }),
+    });
+  }
 
   // === Notifikasi ke Petugas jika status PENDING
   if (data.statusPinjaman === "PENDING" && petugasList?.length) {
@@ -190,7 +298,9 @@ export async function notifPinjaman({ data }: INotifPinjaman) {
     notificationData.push(...notifPetugas);
   }
 
-  await saveNotifications(notificationData);
+  if (notificationData.length > 0) {
+    await saveNotifications(notificationData);
+  }
 }
 
 interface INotifPelunasanPinjaman {
@@ -205,27 +315,29 @@ export async function notifPelunasanPinjaman({
     getNumberNonUserRole(),
   ]);
 
-  if (!anggota || !anggota.noTelpAnggota) return;
+  if (!anggota) return;
 
   const notificationData: TNotifikasi[] = [];
 
   // === Notifikasi ke Anggota
-  notificationData.push({
-    noTelpNotification: anggota.noTelpAnggota,
-    messageNotification: templatePelunasanPinjaman({
-      nama: anggota.namaAnggota,
-      namaUnitkerja: anggota.namaUnitKerja,
-      pinjamanId: data.pinjamanId,
-      jenisPelunasanPinjaman: data.jenisPelunasanPinjaman,
-      buktiPelunasan: data.buktiPelunasan,
-      angsuranKePelunasanPinjaman: data.angsuranKePelunasanPinjaman,
-      sudahDibayarkan: data.sudahDibayarkan,
-      jumlahPelunasanPinjaman: data.jumlahPelunasanPinjaman,
-      noPelunasanPinjaman: data.noPelunasanPinjaman,
-      tanggalPelunasanPinjaman: data.tanggalPelunasanPinjaman,
-      statusPelunasanPinjaman: data.statusPelunasanPinjaman,
-    }),
-  });
+  if (anggota.noTelpAnggota) {
+    notificationData.push({
+      noTelpNotification: anggota.noTelpAnggota,
+      messageNotification: templatePelunasanPinjaman({
+        nama: anggota.namaAnggota,
+        namaUnitkerja: anggota.namaUnitKerja,
+        pinjamanId: data.pinjamanId,
+        jenisPelunasanPinjaman: data.jenisPelunasanPinjaman,
+        buktiPelunasan: data.buktiPelunasan,
+        angsuranKePelunasanPinjaman: data.angsuranKePelunasanPinjaman,
+        sudahDibayarkan: data.sudahDibayarkan,
+        jumlahPelunasanPinjaman: data.jumlahPelunasanPinjaman,
+        noPelunasanPinjaman: data.noPelunasanPinjaman,
+        tanggalPelunasanPinjaman: data.tanggalPelunasanPinjaman,
+        statusPelunasanPinjaman: data.statusPelunasanPinjaman,
+      }),
+    });
+  }
 
   // === Notifikasi ke Petugas jika status PENDING
   if (data.statusPelunasanPinjaman === "PENDING" && petugasList?.length) {
@@ -251,7 +363,9 @@ export async function notifPelunasanPinjaman({
     notificationData.push(...notifPetugas);
   }
 
-  await saveNotifications(notificationData);
+  if (notificationData.length > 0) {
+    await saveNotifications(notificationData);
+  }
 }
 
 interface INotifPengambilanSimpanan {
@@ -266,23 +380,25 @@ export async function notifPengambilanSimpanan({
     getNumberNonUserRole(),
   ]);
 
-  if (!anggota || !anggota.noTelpAnggota) return;
+  if (!anggota) return;
 
   const notificationData: TNotifikasi[] = [];
 
   // === Notifikasi ke Anggota
-  notificationData.push({
-    noTelpNotification: anggota.noTelpAnggota,
-    messageNotification: templatePengambilanSimpanan({
-      nama: anggota.namaAnggota,
-      namaUnitkerja: anggota.namaUnitKerja,
-      noPengambilanSimpanan: data.noPengambilanSimpanan,
-      tanggalPengambilanSimpanan: data.tanggalPengambilanSimpanan,
-      jenisPengambilanSimpanan: data.jenisPengambilanSimpanan,
-      jumlahPengambilanSimpanan: data.jumlahPengambilanSimpanan,
-      statusPengambilanSimpanan: data.statusPengambilanSimpanan,
-    }),
-  });
+  if (anggota.noTelpAnggota) {
+    notificationData.push({
+      noTelpNotification: anggota.noTelpAnggota,
+      messageNotification: templatePengambilanSimpanan({
+        nama: anggota.namaAnggota,
+        namaUnitkerja: anggota.namaUnitKerja,
+        noPengambilanSimpanan: data.noPengambilanSimpanan,
+        tanggalPengambilanSimpanan: data.tanggalPengambilanSimpanan,
+        jenisPengambilanSimpanan: data.jenisPengambilanSimpanan,
+        jumlahPengambilanSimpanan: data.jumlahPengambilanSimpanan,
+        statusPengambilanSimpanan: data.statusPengambilanSimpanan,
+      }),
+    });
+  }
 
   // === Notifikasi ke Petugas jika status PENDING
   if (data.statusPengambilanSimpanan === "PENDING" && petugasList?.length) {
@@ -304,7 +420,9 @@ export async function notifPengambilanSimpanan({
     notificationData.push(...notifPetugas);
   }
 
-  await saveNotifications(notificationData);
+  if (notificationData.length > 0) {
+    await saveNotifications(notificationData);
+  }
 }
 
 interface INotifPengunduran {
@@ -317,24 +435,26 @@ export async function notifPengunduran({ data }: INotifPengunduran) {
     getNumberNonUserRole(),
   ]);
 
-  if (!anggota || !anggota.noTelpAnggota) return;
+  if (!anggota) return;
 
   const notificationData: TNotifikasi[] = [];
 
   // === Notifikasi ke Anggota
-  notificationData.push({
-    noTelpNotification: anggota.noTelpAnggota,
-    messageNotification: templatePengunduranDiri({
-      nama: anggota.namaAnggota,
-      namaUnitkerja: anggota.namaUnitKerja,
-      keterangan: data.keterangan,
-      noPengunduranDiri: data.noPengunduranDiri,
-      tanggalPengunduranDiri: data.tanggalPengunduranDiri,
-      jumlahSimpananBersih: data.jumlahSimpananBersih,
-      jumlahSimpananDiterima: data.jumlahSimpananDiterima,
-      statusPengunduranDiri: data.statusPengunduranDiri,
-    }),
-  });
+  if (anggota.noTelpAnggota) {
+    notificationData.push({
+      noTelpNotification: anggota.noTelpAnggota,
+      messageNotification: templatePengunduranDiri({
+        nama: anggota.namaAnggota,
+        namaUnitkerja: anggota.namaUnitKerja,
+        keterangan: data.keterangan,
+        noPengunduranDiri: data.noPengunduranDiri,
+        tanggalPengunduranDiri: data.tanggalPengunduranDiri,
+        jumlahSimpananBersih: data.jumlahSimpananBersih,
+        jumlahSimpananDiterima: data.jumlahSimpananDiterima,
+        statusPengunduranDiri: data.statusPengunduranDiri,
+      }),
+    });
+  }
 
   // === Notifikasi ke Petugas jika status PENDING
   if (data.statusPengunduranDiri === "PENDING" && petugasList?.length) {

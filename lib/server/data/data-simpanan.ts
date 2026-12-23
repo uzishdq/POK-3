@@ -52,6 +52,7 @@ import {
 } from "@/lib/types/simpanan";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -954,7 +955,8 @@ export const getSimpananAnggota = unstable_cache(
           unitKerjaTable,
           eq(anggotaTable.unitKerjaId, unitKerjaTable.noUnitKerja),
         )
-        .where(eq(anggotaTable.statusAnggota, "ACTIVE"));
+        .where(eq(anggotaTable.statusAnggota, "ACTIVE"))
+        .orderBy(asc(anggotaTable.noAnggota));
 
       if (!users || users.length === 0) {
         return { ok: true, data: [] as TSimpananAnggota[] };
@@ -1057,6 +1059,7 @@ export const getSimpananAnggota = unstable_cache(
   },
   ["get-simpanan-anggota"],
   {
+    revalidate: 60,
     tags: ["get-simpanan-anggota"],
   },
 );
@@ -1200,6 +1203,7 @@ export const getLaporanSimpananBerjangka = unstable_cache(
             );
 
           const noAnggotaList = pendaftar.map((p) => p.noAnggota);
+          if (noAnggotaList.length === 0) return [];
 
           // 2. Get Simpanan
           const simpanan = await tx
@@ -1220,7 +1224,7 @@ export const getLaporanSimpananBerjangka = unstable_cache(
               ),
             );
 
-          // 3. Get PengambilanSimpanan
+          // 3. Get PengambilanSimpanan (hanya yang APPROVED)
           const pengambilan = await tx
             .select()
             .from(pengambilanSimpananTable)
@@ -1230,6 +1234,10 @@ export const getLaporanSimpananBerjangka = unstable_cache(
                 eq(
                   pengambilanSimpananTable.jenisPengambilanSimpanan,
                   setting.jenisPendaftaranSimpanan,
+                ),
+                eq(
+                  pengambilanSimpananTable.statusPengambilanSimpanan,
+                  "APPROVED",
                 ),
                 gte(
                   pengambilanSimpananTable.tanggalPengambilanSimpanan,
@@ -1329,6 +1337,14 @@ export const getPembagianSimpananBerjangka = unstable_cache(
         };
       }
 
+      if (settingData.statusPendaftaranSimpanan !== "OPEN") {
+        return {
+          ok: false,
+          message: "simpanan berjangka sudah dibagikan atau ditutup",
+          data: null,
+        };
+      }
+
       const result = await db.transaction(async (tx) => {
         // 1. Get all anggota via pendaftar
         const pendaftar = await tx
@@ -1352,6 +1368,9 @@ export const getPembagianSimpananBerjangka = unstable_cache(
           );
 
         const noAnggotaList = pendaftar.map((p) => p.noAnggota);
+        if (noAnggotaList.length === 0) {
+          return { merged: [], lastId: {} };
+        }
 
         // 2. Get Simpanan
         const simpanan = await tx
@@ -1375,7 +1394,7 @@ export const getPembagianSimpananBerjangka = unstable_cache(
             ),
           );
 
-        // 3. Get PengambilanSimpanan
+        // 3. Get PengambilanSimpanan (hanya yang APPROVED)
         const pengambilan = await tx
           .select()
           .from(pengambilanSimpananTable)
@@ -1385,6 +1404,10 @@ export const getPembagianSimpananBerjangka = unstable_cache(
               eq(
                 pengambilanSimpananTable.jenisPengambilanSimpanan,
                 settingData.jenisPendaftaranSimpanan,
+              ),
+              eq(
+                pengambilanSimpananTable.statusPengambilanSimpanan,
+                "APPROVED",
               ),
               gte(
                 pengambilanSimpananTable.tanggalPengambilanSimpanan,

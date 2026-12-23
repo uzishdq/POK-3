@@ -580,92 +580,117 @@ function DialogSimpananBerjangkaAction({ value }: TDialogSimpananBerjangka) {
   );
 }
 
+const sortableColumnHeader = <T,>(
+  label: string,
+  alignRight = false,
+): ColumnDef<T>["header"] => {
+  function SortableHeader({
+    column,
+  }: Parameters<Exclude<ColumnDef<T>["header"], string | undefined>>[0]) {
+    return (
+      <div className={alignRight ? "flex justify-end" : undefined}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={alignRight ? "-mr-3 h-8" : "-ml-3 h-8"}
+          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        >
+          {label}
+          <ArrowUpDown className="ml-1.5 h-3.5 w-3.5" />
+        </Button>
+      </div>
+    );
+  }
+  return SortableHeader;
+};
+
+const currencySimpananColumn = (
+  accessorKey: keyof TSimpananAnggota,
+  label: string,
+): ColumnDef<TSimpananAnggota> => ({
+  accessorKey,
+  header: sortableColumnHeader<TSimpananAnggota>(label, true),
+  enableHiding: false,
+  cell: ({ row }) => {
+    const val = Number(row.getValue(accessorKey) ?? 0);
+    return (
+      <div
+        className={`text-right tabular-nums ${
+          val === 0 ? "text-muted-foreground" : ""
+        }`}
+      >
+        {formatToIDR(val)}
+      </div>
+    );
+  },
+});
+
 export const columnSimpananPetugas: ColumnDef<TSimpananAnggota>[] = [
   {
     accessorKey: "noAnggota",
-    header: "No Anggota",
+    header: sortableColumnHeader<TSimpananAnggota>("No Anggota"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("noAnggota")}</div>
+      <div className="font-medium tabular-nums">
+        {row.getValue("noAnggota")}
+      </div>
     ),
   },
   {
     accessorKey: "namaAnggota",
-    header: "Nama",
+    header: sortableColumnHeader<TSimpananAnggota>("Nama"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("namaAnggota")}</div>
+      <div className="font-medium">{row.getValue("namaAnggota")}</div>
     ),
   },
   {
     accessorKey: "namaUnitKerja",
-    header: "Unit Kerja",
+    header: sortableColumnHeader<TSimpananAnggota>("Unit Kerja"),
     enableHiding: false,
     cell: ({ row }) => (
-      <div className="capitalize">{row.getValue("namaUnitKerja")}</div>
+      <div className="text-muted-foreground">
+        {row.getValue("namaUnitKerja")}
+      </div>
     ),
   },
-  {
-    accessorKey: "wajib",
-    header: "Wajib",
-    enableHiding: false,
-    cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("wajib"));
-      return <div className="capitalize">{formatted}</div>;
-    },
-  },
-  {
-    accessorKey: "manasuka",
-    header: "Sukamana",
-    enableHiding: false,
-    cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("manasuka"));
-      return <div className="capitalize">{formatted}</div>;
-    },
-  },
-  {
-    accessorKey: "lebaran",
-    header: "Lebaran",
-    enableHiding: false,
-    cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("lebaran"));
-      return <div className="capitalize">{formatted}</div>;
-    },
-  },
-  {
-    accessorKey: "qurban",
-    header: "Qurban",
-    enableHiding: false,
-    cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("qurban"));
-      return <div className="capitalize">{formatted}</div>;
-    },
-  },
-  {
-    accessorKey: "ubar",
-    header: "Ubar",
-    enableHiding: false,
-    cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("ubar"));
-      return <div className="capitalize">{formatted}</div>;
-    },
-  },
+  currencySimpananColumn("wajib", "Wajib"),
+  currencySimpananColumn("manasuka", "Sukamana"),
+  currencySimpananColumn("lebaran", "Lebaran"),
+  currencySimpananColumn("qurban", "Qurban"),
+  currencySimpananColumn("ubar", "Ubar"),
   {
     accessorKey: "totalTaking",
-    header: "Jumlah Penarikan",
+    header: sortableColumnHeader<TSimpananAnggota>("Jumlah Penarikan", true),
     enableHiding: false,
     cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("totalTaking"));
-      return <div className="font-semibold text-red-600">- {formatted}</div>;
+      const val = Number(row.getValue("totalTaking") ?? 0);
+      return (
+        <div
+          className={`text-right tabular-nums font-semibold ${
+            val > 0 ? "text-red-600" : "text-muted-foreground font-normal"
+          }`}
+        >
+          {val > 0 ? `- ${formatToIDR(val)}` : formatToIDR(0)}
+        </div>
+      );
     },
   },
   {
     accessorKey: "totalBalance",
-    header: "Saldo",
+    header: sortableColumnHeader<TSimpananAnggota>("Saldo", true),
     enableHiding: false,
     cell: ({ row }) => {
-      const formatted = formatToIDR(row.getValue("totalBalance"));
-      return <div className="font-semibold text-green-600">{formatted}</div>;
+      const val = Number(row.getValue("totalBalance") ?? 0);
+      return (
+        <div
+          className={`text-right tabular-nums font-semibold ${
+            val > 0 ? "text-green-600" : "text-muted-foreground"
+          }`}
+        >
+          {formatToIDR(val)}
+        </div>
+      );
     },
   },
 ];

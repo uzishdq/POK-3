@@ -75,7 +75,10 @@ export default function FormPengajuanPelunasan({
             render={({ field }) => (
               <FormItem>
                 <FormLabel>Cara Pembayaran</FormLabel>
-                <Select onValueChange={field.onChange}>
+                <Select
+                  onValueChange={field.onChange}
+                  value={field.value ?? ""}
+                >
                   <FormControl>
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="Pilih Cara Pembayaran" />

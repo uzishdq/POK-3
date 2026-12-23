@@ -12,7 +12,7 @@ export const DataDiriSchema = z.object({
       required_error: "tidak boleh kosong",
     })
     .min(2, "harus terdiri setidaknya 2 karakter")
-    .max(10, "tidak boleh lebih dari 10 karakter")
+    .max(50, "tidak boleh lebih dari 50 karakter")
     .regex(
       allowedRegex,
       "Hanya boleh huruf, angka, spasi, titik, koma, dan slash"

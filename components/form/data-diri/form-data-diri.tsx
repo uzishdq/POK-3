@@ -59,14 +59,14 @@ export default function FormDataDiri() {
 
   const onSubmit = (values: z.infer<typeof DataDiriSchema>) => {
     startTranssition(() => {
-      updateDataDiri(values).then((data) => {
+      updateDataDiri(values).then(async (data) => {
         setStatus(data.ok);
         setMessage(data.message);
         if (data.ok) {
           form.reset();
-          setTimeout(() => {
-            router.push(ROUTES.PUBLIC.LOGIN);
-          }, 500);
+          await signOut({ redirect: false });
+          router.push(ROUTES.PUBLIC.LOGIN);
+          router.refresh();
         }
       });
     });
@@ -104,10 +104,10 @@ export default function FormDataDiri() {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Nama Bank</FormLabel>
-                      <Select
-                        onValueChange={field.onChange}
-                        defaultValue={field.value}
-                      >
+              <Select
+                onValueChange={field.onChange}
+                value={field.value ?? ""}
+              >
                         <FormControl>
                           <SelectTrigger className="w-full">
                             <SelectValue placeholder="Pilih Bank Anda" />
@@ -185,6 +185,7 @@ export default function FormDataDiri() {
                 {isPending ? "Loading..." : "Simpan"}
               </Button>
               <Button
+                type="button"
                 variant="secondary"
                 onClick={() => signOut()}
                 className="w-full"

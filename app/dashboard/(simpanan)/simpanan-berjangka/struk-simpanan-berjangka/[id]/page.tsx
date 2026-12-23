@@ -35,6 +35,10 @@ export default async function StrukSimpananBerjangka({
     return RenderError("Struk Simpanan Berjangka", LABEL.ERROR.DESCRIPTION);
   }
 
+  if (role === "USER" && struk.data.noAnggota !== noAnggota) {
+    return RenderError("Struk Simpanan Berjangka", "Data Tidak ditemukan.");
+  }
+
   return (
     <ExportToPdf
       docName={`Struk - ${struk.data.namaPendaftaran} - ${struk.data.noAnggota} - ${struk.data.namaAnggota} - ${struk.data.namaUnitKerja}`}

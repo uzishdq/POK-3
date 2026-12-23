@@ -205,7 +205,10 @@ export default function FormPengambilanSimpanan({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Jenis Simpanan</FormLabel>
-                    <Select onValueChange={field.onChange}>
+                    <Select
+                      onValueChange={field.onChange}
+                      value={field.value ?? ""}
+                    >
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Pilih Jenis Simpanan" />

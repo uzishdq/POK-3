@@ -52,10 +52,12 @@ export default function InputExcell() {
 
       if (!validateValues.success) {
         toast.error("Format field tidak valid.");
+        return;
       }
 
       if (!values.file) {
         toast.error("File tidak ditemukan. Harap unggah file Excel.");
+        return;
       }
 
       const buffer = await values.file.arrayBuffer();
@@ -66,6 +68,7 @@ export default function InputExcell() {
 
       if (!worksheet) {
         toast.error("Worksheet tidak ditemukan dalam file.");
+        return;
       }
 
       const data: TPotongGaji[] = [];
@@ -110,7 +113,12 @@ export default function InputExcell() {
           }
         });
       } else {
-        toast.error(errors);
+        const preview = errors.slice(0, 5).join("\n");
+        const extra =
+          errors.length > 5
+            ? `\n...dan ${errors.length - 5} baris error lainnya.`
+            : "";
+        toast.error(`${preview}${extra}`);
       }
     });
   };

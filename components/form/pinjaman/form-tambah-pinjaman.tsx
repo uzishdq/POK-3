@@ -78,6 +78,18 @@ export default function FormTambahPinjaman({
 
   const pilihanAnggota = form.watch("noAnggota");
   const pilihanPinjaman = form.watch("jenisPinjaman");
+  const watchedAjuanPinjaman = form.watch("ajuanPinjaman");
+  const watchedWaktuPengembalian = form.watch("waktuPengembalian");
+  const watchedJumlahPenghasilan = form.watch("jumlahPenghasilan");
+
+  React.useEffect(() => {
+    setIsValid(false);
+    setBiayaPinjaman(null);
+  }, [
+    watchedAjuanPinjaman,
+    watchedWaktuPengembalian,
+    watchedJumlahPenghasilan,
+  ]);
 
   // Set maxLimit berdasarkan anggota yang dipilih
   React.useEffect(() => {
@@ -121,14 +133,14 @@ export default function FormTambahPinjaman({
 
   const handleRemove = (index: number) => {
     remove(index);
-    // re-index setelah hapus
-    setTimeout(() => {
-      fields.forEach((_, i) => {
+    queueMicrotask(() => {
+      const updated = form.getValues("angsuran") ?? [];
+      updated.forEach((_, i) => {
         if (i >= index) {
           form.setValue(`angsuran.${i}.keAngsuran`, i + 1);
         }
       });
-    }, 0);
+    });
   };
 
   const onValidate = (values: z.infer<typeof TambahPinjamanSchemaForm>) => {
@@ -225,7 +237,10 @@ export default function FormTambahPinjaman({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Jenis Pinjaman</FormLabel>
-                    <Select onValueChange={field.onChange}>
+                    <Select
+                      onValueChange={field.onChange}
+                      value={field.value ?? ""}
+                    >
                       <FormControl>
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Pilih Jenis Pinjaman" />

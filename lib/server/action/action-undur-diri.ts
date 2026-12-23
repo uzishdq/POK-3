@@ -2,7 +2,7 @@
 
 import * as z from "zod";
 import { db } from "@/lib/db";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import {
   UndurDiriUpdateOrDeleteSchema,
@@ -112,7 +112,7 @@ export const validasiUndurDiri = async (
     if (barang.status === "PENDING") {
       return {
         ok: false,
-        message: `validasi pengunduran diri gagal, ${produktif.message}`,
+        message: `validasi pengunduran diri gagal, ${barang.message}`,
         data: null,
       };
     }
@@ -153,6 +153,27 @@ export const insertUndurDiri = async (
 
     if (!validateValues.success) {
       return { ok: false, message: "Invalid field!" };
+    }
+
+    const [existingUndurDiri] = await db
+      .select({ noPengunduranDiri: pengunduranDiriTable.noPengunduranDiri })
+      .from(pengunduranDiriTable)
+      .where(
+        and(
+          eq(pengunduranDiriTable.noAnggota, noAnggota),
+          inArray(pengunduranDiriTable.statusPengunduranDiri, [
+            "PENDING",
+            "APPROVED",
+          ])
+        )
+      )
+      .limit(1);
+
+    if (existingUndurDiri) {
+      return {
+        ok: false,
+        message: `Pengajuan pengunduran diri sudah ada (${existingUndurDiri.noPengunduranDiri}).`,
+      };
     }
 
     const isValid = await validasiUndurDiri(values);
@@ -214,7 +235,9 @@ export const insertUndurDiri = async (
         })
         .returning();
 
-      await tx.insert(simpananPengunduranDiriTable).values(simpananData);
+      if (simpananData.length > 0) {
+        await tx.insert(simpananPengunduranDiriTable).values(simpananData);
+      }
 
       if (pinjamanData.length > 0) {
         await tx.insert(pinjamanPengunduranDiriTable).values(pinjamanData);
@@ -290,9 +313,11 @@ export const updateStatusPengunduran = async (values: unknown) => {
         simpananList.data.forEach((item) => {
           const jenis = item.jenisSimpananPengunduran as JenisSimpananType;
           const lastId = lastSimpananId[jenis]?.id || null;
+          const nextId = generateIdPengambilanSimpanan(lastId, jenis);
+          lastSimpananId[jenis] = { id: nextId, jenis };
 
           pengambilanSimpananData.push({
-            noPengambilanSimpanan: generateIdPengambilanSimpanan(lastId, jenis),
+            noPengambilanSimpanan: nextId,
             noAnggota: item.noAnggota,
             tanggalPengambilanSimpanan: item.tanggalSimpananPengunduranDiri,
             jenisPengambilanSimpanan: jenis,
@@ -304,11 +329,13 @@ export const updateStatusPengunduran = async (values: unknown) => {
 
       // PROSES PINJAMAN
       if (pinjamanList.data) {
+        let currentAngsuranId = lastAngsuranId;
         pinjamanList.data.forEach((item) => {
           const jenis = item.jenisPinjmanPengunduranDiri as JenisPinjamanType;
+          currentAngsuranId = generateIdAngsuran(currentAngsuranId);
 
           angsuranData.push({
-            noAngsuran: generateIdAngsuran(lastAngsuranId),
+            noAngsuran: currentAngsuranId,
             pinjamanId: item.pinjamanId,
             jenisPinjaman: jenis,
             angsuranPinjamanKe: item.angsuranKe + 1,
@@ -326,10 +353,17 @@ export const updateStatusPengunduran = async (values: unknown) => {
       const [pengunduran] = await tx
         .update(pengunduranDiriTable)
         .set({ statusPengunduranDiri: action })
-        .where(eq(pengunduranDiriTable.noPengunduranDiri, noPengunduran))
+        .where(
+          and(
+            eq(pengunduranDiriTable.noPengunduranDiri, noPengunduran),
+            eq(pengunduranDiriTable.statusPengunduranDiri, "PENDING")
+          )
+        )
         .returning();
 
-      if (!pengunduran) throw new Error("Pengunduran tidak ditemukan");
+      if (!pengunduran) {
+        return null;
+      }
 
       if (pengunduran.statusPengunduranDiri === "APPROVED") {
         if (pengambilanSimpananData.length > 0) {
@@ -352,6 +386,11 @@ export const updateStatusPengunduran = async (values: unknown) => {
             .update(pinjamanTable)
             .set({ statusPinjaman: "COMPLETED" })
             .where(inArray(pinjamanTable.noPinjaman, completedPinjamanIds));
+
+          await tx
+            .update(angsuranTable)
+            .set({ statusAngsuran: "COMPLETED" })
+            .where(inArray(angsuranTable.pinjamanId, completedPinjamanIds));
         }
 
         const [anggota] = await tx

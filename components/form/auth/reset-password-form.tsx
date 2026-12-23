@@ -33,6 +33,8 @@ function ValidasiResetForm() {
   const [message, setMessage] = React.useState<string | undefined>("");
   const [status, setStatus] = React.useState<boolean | undefined>(false);
   const [isVerif, setIsVerif] = React.useState<boolean | undefined>(false);
+  const [resetToken, setResetToken] = React.useState<string>("");
+  const [verifiedUsername, setVerifiedUsername] = React.useState<string>("");
 
   const form = useForm<z.infer<typeof ValidasiResetPasswordSchema>>({
     resolver: zodResolver(ValidasiResetPasswordSchema),
@@ -48,8 +50,10 @@ function ValidasiResetForm() {
       validasiResetPassword(values).then((data) => {
         setStatus(data.ok);
         setMessage(data.message);
-        if (data.ok) {
+        if (data.ok && data.resetToken) {
           form.reset();
+          setResetToken(data.resetToken);
+          setVerifiedUsername(data.username ?? values.username);
           setIsVerif(data.ok);
         }
       });
@@ -105,13 +109,24 @@ function ValidasiResetForm() {
           </form>
         </Form>
       ) : (
-        <ResetPasswordForm />
+        <ResetPasswordForm
+          resetToken={resetToken}
+          defaultUsername={verifiedUsername}
+        />
       )}
     </CardContainer>
   );
 }
 
-function ResetPasswordForm() {
+interface ResetPasswordFormProps {
+  resetToken: string;
+  defaultUsername: string;
+}
+
+function ResetPasswordForm({
+  resetToken,
+  defaultUsername,
+}: ResetPasswordFormProps) {
   const router = useRouter();
   const [showPasswords, setShowPasswords] = React.useState<boolean>(false);
   const [isPending, startTranssition] = React.useTransition();
@@ -121,7 +136,7 @@ function ResetPasswordForm() {
   const form = useForm<z.infer<typeof ResetPasswordSchema>>({
     resolver: zodResolver(ResetPasswordSchema),
     defaultValues: {
-      username: "",
+      username: defaultUsername,
       password: "",
       confirmPassword: "",
     },
@@ -130,7 +145,7 @@ function ResetPasswordForm() {
 
   const onSubmit = (values: z.infer<typeof ResetPasswordSchema>) => {
     startTranssition(() => {
-      ResetForgetPassword(values).then((data) => {
+      ResetForgetPassword(values, resetToken).then((data) => {
         setStatus(data.ok);
         setMessage(data.message);
         if (data.ok) {
