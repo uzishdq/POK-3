@@ -85,11 +85,11 @@ const getSimpananBerjankaPotonganGaji = async (
         jumlahPilihan: pendaftaranSimpananTable.jumlahPilihan,
       })
       .from(pendaftaranSimpananTable)
-      .leftJoin(
+      .innerJoin(
         settingPendaftaranSimpananTable,
         eq(
           pendaftaranSimpananTable.settingPendaftaranId,
-          pendaftaran.idSettingPendaftaran,
+          settingPendaftaranSimpananTable.idSettingPendaftaran,
         ),
       )
       .where(
