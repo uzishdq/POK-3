@@ -35,8 +35,13 @@ import { TSettingSimpanan } from "@/lib/types/setting-simpanan";
 import { LABEL, ROUTES, tagsNotifikasiRevalidate } from "@/lib/constan";
 import {
   BulkNotifFormSchema,
+  CsvNotifFormSchema,
   SingleNotifFormSchema,
 } from "@/lib/schema/schema-notifikasi";
+import {
+  formatCsvNotificationMessage,
+  normalizeWhatsappNumber,
+} from "@/lib/notif-csv";
 import { auth } from "@/lib/auth";
 import { cekNotifWa, notifWa } from "@/lib/fonnte";
 import { revalidatePath, revalidateTag } from "next/cache";
@@ -58,7 +63,7 @@ export const notifAnggotaAll = async (
   try {
     const session = await auth();
 
-    if (!session?.user.noAnggota || !session?.user.role) {
+    if (!session?.user.id || !session?.user.role) {
       return {
         ok: false,
         message: LABEL.ERROR.NOT_LOGIN,
@@ -75,7 +80,11 @@ export const notifAnggotaAll = async (
     const validateValues = BulkNotifFormSchema.safeParse(values);
 
     if (!validateValues.success) {
-      return { ok: false, message: "Invalid Field!" };
+      return {
+        ok: false,
+        message:
+          validateValues.error.issues[0]?.message ?? LABEL.ERROR.INVALID_FIELD,
+      };
     }
 
     const { title, text } = validateValues.data;
@@ -102,10 +111,86 @@ export const notifAnggotaAll = async (
     const tagsToRevalidate = Array.from(new Set([...tagsNotifikasiRevalidate]));
 
     tagsToRevalidate.forEach((tag) => revalidateTag(tag));
+    revalidatePath(ROUTES.AUTH.PETUGAS.NOTIFIKASI);
 
     return { ok: true, message: "Kirim Notifikasi Anggota Berhasil" };
   } catch (error) {
     console.error("error kirim BulkNotif Wa : ", error);
+    return {
+      ok: false,
+      message: LABEL.ERROR.SERVER,
+    };
+  }
+};
+
+export const kirimNotifCsv = async (
+  values: z.infer<typeof CsvNotifFormSchema>,
+) => {
+  try {
+    const session = await auth();
+
+    if (!session?.user.id || !session?.user.role) {
+      return {
+        ok: false,
+        message: LABEL.ERROR.NOT_LOGIN,
+      };
+    }
+
+    if (session.user.role === "USER") {
+      return {
+        ok: false,
+        message: LABEL.ERROR.UNAUTHORIZED,
+      };
+    }
+
+    const parsed = CsvNotifFormSchema.safeParse(values);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message:
+          parsed.error.issues[0]?.message ?? LABEL.ERROR.INVALID_FIELD,
+      };
+    }
+
+    const { useTemplate, title, text, recipients } = parsed.data;
+    const seenPhones = new Set<string>();
+    const notificationData: TNotifikasi[] = [];
+
+    for (const r of recipients) {
+      const normalizedPhone = normalizeWhatsappNumber(r.noTelp);
+      if (!normalizedPhone || seenPhones.has(normalizedPhone)) continue;
+      seenPhones.add(normalizedPhone);
+
+      notificationData.push({
+        noTelpNotification: normalizedPhone,
+        messageNotification: formatCsvNotificationMessage({
+          useTemplate,
+          title,
+          nama: r.nama,
+          noAnggotaLama: r.noAnggotaLama,
+          text,
+        }),
+      });
+    }
+
+    if (notificationData.length === 0) {
+      return {
+        ok: false,
+        message: "Tidak ada nomor WhatsApp valid di dalam file.",
+      };
+    }
+
+    await saveNotifications(notificationData);
+
+    tagsNotifikasiRevalidate.forEach((tag) => revalidateTag(tag));
+    revalidatePath(ROUTES.AUTH.PETUGAS.NOTIFIKASI);
+
+    return {
+      ok: true,
+      message: `${notificationData.length} notifikasi dari file berhasil masuk antrean.`,
+    };
+  } catch (error) {
+    console.error("error kirimNotifCsv : ", error);
     return {
       ok: false,
       message: LABEL.ERROR.SERVER,

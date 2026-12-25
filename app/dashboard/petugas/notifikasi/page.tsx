@@ -1,6 +1,7 @@
 import { columnNotifikasi } from "@/components/columns/column-notifikasi";
 import {
   BulkNotifForm,
+  CsvNotifForm,
   SingleNotifForm,
 } from "@/components/form/notifikasi/form-notifikasi";
 import TableDateWrapper from "@/components/table/table-date-wrapper";
@@ -156,6 +157,7 @@ export default async function Notifikasi() {
       >
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           <SingleNotifForm />
+          <CsvNotifForm />
           <BulkNotifForm />
         </div>
       </TableDateWrapper>
