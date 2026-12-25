@@ -45,12 +45,27 @@ import {
   SelectValue,
 } from "../ui/select";
 
+interface SelectFilterOption {
+  label: string;
+  value: string;
+}
+
+export interface TableSelectFilter {
+  columnId: string;
+  allLabel: string;
+  placeholder?: string;
+  className?: string;
+  options: SelectFilterOption[];
+}
+
 interface TableDateWrapperProps<T> {
   header: string;
   description: string;
   searchBy: string;
   labelSearch: string;
   filterDate: string;
+  selectFilters?: TableSelectFilter[];
+  initialColumnVisibility?: VisibilityState;
   children?: React.ReactNode;
   data: T[];
   columns: ColumnDef<T>[];
@@ -62,6 +77,8 @@ export default function TableDateWrapper<T>({
   searchBy,
   labelSearch,
   filterDate,
+  selectFilters,
+  initialColumnVisibility,
   children,
   data,
   columns,
@@ -71,7 +88,7 @@ export default function TableDateWrapper<T>({
     [],
   );
   const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>({});
+    React.useState<VisibilityState>(initialColumnVisibility ?? {});
   const [rowSelection, setRowSelection] = React.useState({});
   const [pagination, setPagination] = React.useState({
     pageIndex: 0,
@@ -124,6 +141,38 @@ export default function TableDateWrapper<T>({
             />
 
             <div className="flex w-full flex-wrap items-center justify-between gap-2 md:w-auto md:justify-end">
+              {selectFilters?.map((filter) => (
+                <Select
+                  key={filter.columnId}
+                  value={
+                    (table
+                      .getColumn(filter.columnId)
+                      ?.getFilterValue() as string) ?? "ALL"
+                  }
+                  onValueChange={(value) => {
+                    table
+                      .getColumn(filter.columnId)
+                      ?.setFilterValue(value === "ALL" ? undefined : value);
+                    table.setPageIndex(0);
+                  }}
+                >
+                  <SelectTrigger
+                    className={filter.className ?? "w-full sm:w-[190px]"}
+                  >
+                    <SelectValue
+                      placeholder={filter.placeholder ?? filter.allLabel}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">{filter.allLabel}</SelectItem>
+                    {filter.options.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ))}
               <MonthYearFilter table={table} filterDate={filterDate} />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

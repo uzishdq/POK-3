@@ -35,6 +35,13 @@ function judulPesan(pesan: string): string {
 
 export const columnNotifikasi: ColumnDef<TGetNotifikasi>[] = [
   {
+    id: "jenisPesan",
+    accessorFn: (row) => row.messageNotification,
+    header: "Jenis Pesan",
+    enableHiding: false,
+    filterFn: "includesString",
+  },
+  {
     accessorKey: "noTelpNotification",
     header: "No Telp",
     enableHiding: false,
@@ -46,6 +53,16 @@ export const columnNotifikasi: ColumnDef<TGetNotifikasi>[] = [
     accessorKey: "messageNotification",
     header: "Pesan",
     enableHiding: false,
+    filterFn: (row, _columnId, filterValue: string) => {
+      const tokens = String(filterValue ?? "")
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (tokens.length === 0) return true;
+      const haystack = `${row.original.messageNotification ?? ""} ${row.original.noTelpNotification ?? ""}`.toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    },
     cell: ({ row }) => {
       const formattedString = judulPesan(row.getValue("messageNotification"));
       return (
@@ -83,6 +100,7 @@ export const columnNotifikasi: ColumnDef<TGetNotifikasi>[] = [
     accessorKey: "statusNotification",
     header: "Status",
     enableHiding: false,
+    filterFn: "equals",
     cell: ({ row }) => (
       <BadgeCustom
         value={row.getValue("statusNotification")}
